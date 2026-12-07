@@ -1,0 +1,62 @@
+<!doctype html>
+<!--
+  测试夹具：按假设写的，不是真实页面，校准后替换。
+  抖音网页版搜索结果页（假设）：/search/<关键词>?type=...。没登录时只显示「登录后即可搜索」。
+  登着的时候页面自己 GET /aweme/v1/web/search/item/ 拿第一批结果，滚到底再拿下一批。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>搜索（假设页面）</title>
+<style>
+  body { font-family: sans-serif; padding: 24px; }
+  [hidden] { display: none !important; }
+  li { height: 240px; list-style: none; border-bottom: 1px solid #eee; }
+</style>
+</head>
+<body>
+<header></header>
+<div id="wall" hidden>登录后即可搜索</div>
+<div id="empty" hidden>暂时没有找到相关结果</div>
+<ul data-e2e="scroll-list" id="list"></ul>
+<script src="/fixtures/douyin/dy.js"></script>
+<script>
+  DY.chrome();
+  var keyword = decodeURIComponent(location.pathname.split("/search/")[1] || "");
+  var offset = 0;
+  var hasMore = true;
+  var loading = false;
+  async function more() {
+    if (loading || !hasMore) { return; }
+    loading = true;
+    var data = await DY.getJson("/aweme/v1/web/search/item/?keyword=" + encodeURIComponent(keyword) + "&offset=" + offset + "&count=4");
+    var rows = data.data || [];
+    rows.forEach(function (row) {
+      var aweme = row.aweme_info;
+      var li = document.createElement("li");
+      var link = document.createElement("a");
+      var kind = aweme.aweme_type === 68 ? "note" : "video";
+      link.href = DY.base + "/" + kind + "/" + aweme.aweme_id;
+      link.textContent = aweme.desc;
+      li.appendChild(link);
+      DY.$("list").appendChild(li);
+    });
+    if (!rows.length && offset === 0) { DY.show("empty"); }
+    offset += rows.length;
+    hasMore = !!data.has_more;
+    loading = false;
+  }
+  DY.state().then(function (s) {
+    DY.nav(s);
+    if (s.web !== "done") {
+      DY.show("wall");
+      return;
+    }
+    more();
+    window.addEventListener("scroll", function () {
+      if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 300) { more(); }
+    });
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+# 本地数据：sqlite、开发主密钥、截图留证、执行端的浏览器配置目录
+var/
+runner/var/
+runner/build/
+runner/dist/
+deploy/backups/
+deploy/certbot/
+*.log
+
+node_modules/
+dist/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.env
+.env.local
+*.tsbuildinfo

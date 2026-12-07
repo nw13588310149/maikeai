@@ -1,0 +1,238 @@
+<!doctype html>
+<!--
+  测试夹具：结构照 2026-12-04 在真实的抖音网页版作品页（/video/<编号>）上看到的样子搭的，只留和流程有关的部分。
+  和真实页面一致的地方：
+    - 播放器里的点赞、收藏、评论按钮（data-e2e=video-player-digg / video-player-collect / feed-comment-icon）存在但不可见
+      （宽高是 0），点赞和收藏的状态挂在它们的 data-e2e-state 上；
+    - 看得见的点赞、评论、收藏在标题下面那一排：data-e2e=detail-video-info 里，分享按钮
+      （data-e2e=video-share-icon-container）前面的三个 div，各自是 div[tabindex] 加一个数字；
+    - 评论框（#comment-input-container）平时只有一行占位文字，点一下才生成可以打字的编辑框
+      （.public-DraftEditor-content）；发送按钮是右边那排图标的最后一个，打了字才显示；回车也是发送；
+    - 评论列表（data-e2e=comment-list）直接在页面上，滚到最后一条自动加载下一页；
+    - 每条评论下面的「回复」是 .comment-item-stats-container 里的 div[tabindex] > div > span。
+  回复框的结构没有在真实页面上核对过，是照评论框的样子假设的。
+  点赞、收藏、关注、评论都由页面自己 POST，测试服务器按场景返回成功、拒绝、频繁、验证码、登录失效或不回应。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>作品（夹具页面）</title>
+<style>
+  body { font-family: sans-serif; padding: 24px; }
+  [hidden] { display: none !important; }
+  .player-hidden { width: 0; height: 0; overflow: hidden; }
+  .player-hidden > div { width: 0; height: 0; }
+  .row { display: flex; gap: 24px; margin: 8px 0; }
+  .row > div { display: flex; gap: 6px; align-items: center; }
+  .row [tabindex] { display: inline-block; width: 28px; height: 28px; background: #ddd; border-radius: 14px; cursor: pointer; }
+  [data-e2e="comment-item"] { padding: 6px 0; border-bottom: 1px solid #eee; }
+  .comment-input-inner-container { display: flex; border: 1px solid #ccc; min-height: 32px; padding: 4px; align-items: center; }
+  .comment-input-inner-container > div:first-child { flex: 1; }
+  .public-DraftEditor-content { min-height: 22px; outline: none; }
+  .commentInput-right-ct span { display: inline-block; width: 24px; height: 24px; background: #eee; margin-left: 4px; cursor: pointer; }
+  .commentInput-right-ct span.off { display: none; }
+  .comment-item-stats-container { display: flex; gap: 12px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header></header>
+<div id="missing" hidden>你要观看的视频不存在</div>
+<main id="main" hidden>
+  <div data-e2e="video-detail">
+    <div class="player-hidden">
+      <div data-e2e="video-player-digg" data-e2e-state="video-player-no-digged" id="digg-state"></div>
+      <div data-e2e="feed-comment-icon"></div>
+      <div data-e2e="video-player-collect" data-e2e-state="video-player-no-collect" id="collect-state"></div>
+    </div>
+  </div>
+  <div data-e2e="detail-video-info" data-e2e-aweme-id="">
+    <div><h1 id="title"></h1></div>
+    <div class="row">
+      <div><div tabindex="0" id="digg"><div></div></div><span id="digg-count">0</span></div>
+      <div><div tabindex="0" id="comment-icon"><div></div></div><span>0</span></div>
+      <div><div tabindex="0" id="collect"><div></div></div><span>0</span></div>
+      <div data-e2e="video-share-icon-container"><div tabindex="0"><div></div></div><span>0</span></div>
+    </div>
+  </div>
+  <div data-e2e="user-info"><a id="author" href="#"></a> <button type="button" id="follow">关注</button></div>
+  <div id="comment-input-container">
+    <div class="comment-input-inner-container" id="input-box">
+      <div id="editor-slot"><span id="placeholder">留下你的精彩评论吧</span></div>
+      <div class="commentInput-right-ct"><div><input type="file" hidden><span></span><span></span><span id="send" class="off"></span></div></div>
+    </div>
+  </div>
+  <div data-e2e="comment-list" class="comment-mainContent" id="comments"></div>
+  <div id="tail" style="height: 2px"></div>
+  <div id="none" hidden>暂无评论</div>
+  <!-- 右边「相关推荐」下面的按钮：和评论没关系，适配器不该去点它。 -->
+  <button type="button" id="related-more">点击加载更多</button>
+</main>
+<script src="/fixtures/douyin/dy.js"></script>
+<script>
+  DY.chrome();
+  // 图文作品页（/note/<编号>，照 2026-12-06 真实页面的结构）：页面左边有一份藏起来的评论列表和评论框（宽高是 0，
+  // 排在前面，id 是 comment-input-container），看得见的那份在右边侧栏 #merge-all-comment-container 里，
+  // 评论框没有 id，只有 class comment-input-container。
+  if (location.pathname.indexOf("/note/") >= 0) {
+    var decoy = document.createElement("div");
+    decoy.className = "player-hidden";
+    decoy.innerHTML = "<div data-e2e='comment-list' class='comment-mainContent'>" +
+      "<div data-e2e='comment-item'>路人甲 请问这家店在哪里</div></div>" +
+      "<div id='comment-input-container'><div class='comment-input-inner-container'><span>留下你的精彩评论吧</span></div></div>";
+    var real = DY.$("comment-input-container");
+    real.removeAttribute("id");
+    real.className = "comment-input-container";
+    var side = document.createElement("div");
+    side.id = "merge-all-comment-container";
+    real.parentNode.insertBefore(side, real);
+    side.appendChild(real);
+    side.appendChild(DY.$("comments"));
+    DY.$("main").insertBefore(decoy, DY.$("main").firstChild);
+  }
+  var parts = location.pathname.split("/");
+  var awemeId = parts[parts.length - 1];
+  var cursor = 0;
+  var hasMore = true;
+  var loading = false;
+  document.body.dataset.relatedClicks = "0";
+  DY.$("related-more").addEventListener("click", function () {
+    document.body.dataset.relatedClicks = String(Number(document.body.dataset.relatedClicks) + 1);
+  });
+
+  // 一个评论框：点占位文字才生成编辑框；打了字发送按钮才出现；点发送或按回车都发出去。
+  function wireBox(box, slot, sendBtn, onSend) {
+    function editor() { return slot.querySelector(".public-DraftEditor-content"); }
+    function open() {
+      if (editor()) { return editor(); }
+      slot.innerHTML = "<div class='richtext-container'><div class='DraftEditor-root'><div class='DraftEditor-editorContainer'>" +
+        "<div class='notranslate public-DraftEditor-content' contenteditable='true' role='combobox' spellcheck='false'></div></div></div></div>";
+      var ed = editor();
+      ed.addEventListener("input", function () { sendBtn.classList.toggle("off", !ed.innerText.trim()); });
+      ed.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); fire(); }
+      });
+      ed.focus();
+      return ed;
+    }
+    async function fire() {
+      var ed = editor();
+      var text = ed ? ed.innerText.trim() : "";
+      if (!text) { return; }
+      var ok = await onSend(text);
+      if (ok && ed) { ed.textContent = ""; sendBtn.classList.add("off"); }
+    }
+    box.addEventListener("click", function (ev) {
+      if (ev.target === sendBtn) { return; }
+      open();
+    });
+    sendBtn.addEventListener("click", function () { fire(); });
+    return open;
+  }
+
+  function commentNode(c) {
+    var node = document.createElement("div");
+    node.setAttribute("data-e2e", "comment-item");
+    node.dataset.cid = c.cid;
+    var info = document.createElement("div");
+    info.className = "comment-item-info-wrap";
+    var who = document.createElement("a");
+    who.href = DY.base + "/user/" + ((c.user || {}).sec_uid || "");
+    who.textContent = (c.user || {}).nickname || "";
+    info.appendChild(who);
+    var text = document.createElement("span");
+    text.textContent = " " + c.text + " ";
+    var stats = document.createElement("div");
+    stats.className = "comment-item-stats-container";
+    stats.innerHTML = "<div><p><span>0</span></p></div><div><div>分享</div></div><div tabindex='0'><div><span>回复</span></div></div>";
+    stats.querySelector("[tabindex]").addEventListener("click", function () { openReply(node); });
+    node.appendChild(info);
+    node.appendChild(text);
+    node.appendChild(stats);
+    return node;
+  }
+
+  function openReply(node) {
+    if (node.querySelector(".comment-input-inner-container")) { return; }
+    var box = document.createElement("div");
+    box.className = "comment-input-inner-container";
+    box.innerHTML = "<div class='slot'></div><div class='commentInput-right-ct'><div><span></span><span class='off'></span></div></div>";
+    node.appendChild(box);
+    var open = wireBox(box, box.querySelector(".slot"), box.querySelector(".commentInput-right-ct span:last-child"), async function (text) {
+      var data = await DY.send("/aweme/v1/web/comment/publish/", { aweme_id: awemeId, text: text, reply_id: node.dataset.cid });
+      if (data && data.status_code === 0) {
+        box.remove();
+        node.appendChild(commentNode(data.comment));
+        return true;
+      }
+      return false;
+    });
+    open();
+  }
+
+  async function loadComments() {
+    if (loading || !hasMore) { return; }
+    loading = true;
+    var data = await DY.getJson("/aweme/v1/web/comment/list/?aweme_id=" + awemeId + "&cursor=" + cursor + "&count=10");
+    (data.comments || []).forEach(function (c) { DY.$("comments").appendChild(commentNode(c)); });
+    cursor = data.cursor || 0;
+    hasMore = !!data.has_more;
+    if (!(data.comments || []).length && !DY.$("comments").children.length) { DY.show("none"); }
+    loading = false;
+    // 列表还没铺满一屏就接着要下一页。
+    if (hasMore && nearTail()) { setTimeout(loadComments, 30); }
+  }
+
+  // 滚到评论列表底下自动加载下一页（真实页面也是这样，没有「加载更多」按钮）。
+  function nearTail() {
+    var rect = DY.$("tail").getBoundingClientRect();
+    return rect.top < window.innerHeight + 40;
+  }
+  window.addEventListener("scroll", function () { if (nearTail()) { loadComments(); } });
+
+  function setState(id, on, yes, no) { DY.$(id).setAttribute("data-e2e-state", on ? yes : no); }
+
+  async function toggle(path, id, yes, no) {
+    var data = await DY.send(path, { aweme_id: awemeId, type: 1 });
+    if (data && data.status_code === 0) { setState(id, true, yes, no); }
+  }
+
+  DY.state().then(async function (s) {
+    DY.nav(s);
+    if (s.web !== "done") { return; }
+    var detail = await DY.getJson("/aweme/v1/web/aweme/detail/?aweme_id=" + awemeId);
+    var aweme = detail.aweme_detail;
+    if (!aweme) {
+      DY.show("missing");
+      return;
+    }
+    DY.show("main");
+    DY.$("title").textContent = aweme.desc;
+    DY.$("author").textContent = aweme.author.nickname;
+    setState("digg-state", aweme.user_digged, "video-player-digged", "video-player-no-digged");
+    setState("collect-state", aweme.collect_stat, "video-player-is-collected", "video-player-no-collect");
+    if (aweme.author.follow_status) { DY.$("follow").textContent = "已关注"; }
+    loadComments();
+  });
+
+  DY.$("digg").addEventListener("click", function () {
+    toggle("/aweme/v1/web/commit/item/digg/", "digg-state", "video-player-digged", "video-player-no-digged");
+  });
+  DY.$("collect").addEventListener("click", function () {
+    toggle("/aweme/v1/web/aweme/collect/", "collect-state", "video-player-is-collected", "video-player-no-collect");
+  });
+  DY.$("follow").addEventListener("click", async function () {
+    var data = await DY.send("/aweme/v1/web/commit/follow/user/", { aweme_id: awemeId, type: 1 });
+    if (data && data.status_code === 0) { DY.$("follow").textContent = "已关注"; }
+  });
+  DY.$("comment-icon").addEventListener("click", function () { DY.$("comments").scrollIntoView(); });
+  wireBox(DY.$("input-box"), DY.$("editor-slot"), DY.$("send"), async function (text) {
+    var data = await DY.send("/aweme/v1/web/comment/publish/", { aweme_id: awemeId, text: text });
+    if (data && data.status_code === 0) {
+      DY.$("comments").insertBefore(commentNode(data.comment), DY.$("comments").firstChild);
+      return true;
+    }
+    return false;
+  });
+</script>
+</body>
+</html>

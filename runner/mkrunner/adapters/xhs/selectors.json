@@ -1,0 +1,178 @@
+{
+  "login.qr": [".login-container img.qrcode-img", "img.qrcode-img", "div[class*='login-box'] img[src^='data:image']"],
+  "login.scanned": ["text=扫码成功", "text=请在手机上确认", ".qrcode-status-success"],
+  "login.refresh": ["text=点击刷新", "text=刷新二维码", ".qrcode .refresh"],
+  "login.to_qr": ["text=扫码登录", "div[class*='login-box'] img.css-wemwzq", "#login-btn", "button.login-btn"],
+  "login.wall": ["text=登录后查看更多内容", "text=请先登录"],
+  "login.modal": [".login-container", "div.login-modal"],
+  "captcha.mask": ["text=请完成安全验证", "#red-captcha", ".red-captcha", "iframe[src*='captcha']"],
+  "toast.rate": [
+    "div.d-toast:has-text('频繁')",
+    "div.d-toast:has-text('频次')",
+    "div.d-toast:has-text('操作太快')",
+    "div.d-toast:has-text('稍后再试')"
+  ],
+  "toast.restricted": ["div.d-toast:has-text('限制')", "div.d-toast:has-text('封禁')", "text=账号已被限制"],
+  "toast.error": ["div.d-toast:has-text('失败')", "div.d-toast:has-text('违规')", "div.d-toast:has-text('不支持')"],
+  "nav.profile": [
+    "li.user.side-bar-component a.link-wrapper[href*='/user/profile/']",
+    "a.link-wrapper[href*='/user/profile/']:has(span.channel)",
+    ".main-container .user .link-wrapper[href*='/user/profile/']"
+  ],
+  "nav.creator": ["text=上传图文", "div.upload-content", "div.creator-tab"],
+  "nav.creator_name": [".user-info .name", ".account-name", ".name-box .name"],
+  "search.item": ["section.note-item", ".feeds-container section.note-item", ".feeds-container .note-item"],
+  "search.link": ["section.note-item a.cover[href*='/explore/']", "section.note-item a[href*='/explore/']", "section.note-item a.cover"],
+  "search.filter": ["text=筛选", "div.filter"],
+  "search.latest": ["div.filter-panel div.tags:text-is('最新')", "div.filter-panel >> text=最新"],
+  "feed.item": ["section.note-item", ".feeds-container section.note-item"],
+  "feed.link": ["section.note-item a.cover[href*='/explore/']", "section.note-item a[href*='/explore/']"],
+  "feed.end": ["text=没有更多了", ".feeds-container .end"],
+  "post.title": ["#detail-title", ".note-content .title"],
+  "post.content": ["#detail-desc", ".note-content .desc"],
+  "post.author": [".author-wrapper a[href*='/user/profile/']", ".author-container a.name", ".author-wrapper .username"],
+  "post.missing": [
+    "text=当前笔记暂时无法浏览",
+    "text=笔记不存在",
+    ".access-wrapper",
+    ".error-wrapper",
+    ".not-found-wrapper",
+    ".blocked-wrapper"
+  ],
+  "post.like": [".interact-container .left .like-wrapper", ".interact-container .like-wrapper", ".engage-bar .like-wrapper"],
+  "post.liked": [
+    ".interact-container .left .like-wrapper.like-active",
+    ".interact-container .left .like-wrapper.active",
+    ".interact-container .left .like-wrapper.liked"
+  ],
+  "post.favorite": [
+    ".interact-container .left .collect-wrapper",
+    ".interact-container .left .reds-icon.collect-icon",
+    ".engage-bar .collect-wrapper"
+  ],
+  "post.favorited": [
+    ".interact-container .left .collect-wrapper.collect-active",
+    ".interact-container .left .collect-wrapper.active",
+    ".interact-container .left .collect-wrapper.collected"
+  ],
+  "post.follow": [
+    ".author-wrapper button:text-is('关注')",
+    ".author-container button:text-is('关注')",
+    "button.follow-button:text-is('关注')"
+  ],
+  "post.following": [
+    ".author-wrapper button:text-is('已关注')",
+    ".author-wrapper button:text-is('互相关注')",
+    ".author-container button:text-is('已关注')",
+    "button.follow-button:text-is('已关注')"
+  ],
+  "comments.list": [".comments-container", ".comments-el"],
+  "comments.item": [".comments-container .comment-item", ".comment-item", ".parent-comment"],
+  "comments.by_id": ["#comment-{id}", "[id='comment-{id}']", "[data-comment-id='{id}']"],
+  "comments.end": [".comments-container .end-container", "text=- THE END -"],
+  "comments.empty": ["text=还没有评论哦", ".no-comments-text"],
+  "comments.expand": [".comments-container .show-more:has-text('展开')", "text=/^展开 ?\\d+ ?条回复$/"],
+  "comment.image": [
+    "div.input-box [class*='image']",
+    "div.bottom [class*='image']",
+    "div.input-box [aria-label*='图']",
+    "[data-e2e='comment-image']"
+  ],
+  "comment.image_input": [
+    "div.input-box input[type='file'][accept*='image']",
+    "div.input-box input[type='file']",
+    "[data-e2e='comment-image-input']",
+    "input[type='file'][accept*='image']"
+  ],
+  "comment.image_preview": [
+    "div.input-box img[src*='blob:']",
+    "div.input-box [class*='preview']",
+    "[data-e2e='comment-image-preview']"
+  ],
+  "reply.image": [
+    "div.input-box [class*='image']",
+    "[data-e2e='reply-image']"
+  ],
+  "reply.image_input": [
+    "div.input-box input[type='file']",
+    "[data-e2e='reply-image-input']"
+  ],
+  "reply.image_preview": [
+    "div.input-box img[src*='blob:']",
+    "[data-e2e='reply-image-preview']"
+  ],
+  "comment.open": [
+    "div.input-box div.content-edit span:has-text('说点什么')",
+    "div.input-box div.content-edit span",
+    "div.input-box .not-active"
+  ],
+  "comment.input": ["div.input-box div.content-edit p.content-input", "#content-textarea", "div.input-box [contenteditable='true']"],
+  "comment.submit": ["div.bottom button.submit:text-is('发送')", "div.bottom button.submit", "button.btn.submit"],
+  "comment.mine": [
+    ".comments-container .comment-item .note-text",
+    ".comments-container .comment-item .content",
+    ".comments-container .comment-item"
+  ],
+  "comment.reply": [".right .interactions .reply", ".reply-btn", "span:text-is('回复')"],
+  "reply.input": ["div.input-box div.content-edit p.content-input", "#content-textarea", "div.input-box [contenteditable='true']"],
+  "reply.submit": ["div.bottom button.submit:text-is('发送')", "div.bottom button.submit", "button.btn.submit"],
+  "user.name": [".user-info .user-name", ".user-name", ".info .user-nickname"],
+  "user.avatar": [".user-info .avatar img", ".avatar-wrapper img", ".user-image img"],
+  "user.follow": [
+    ".user-info button:text-is('关注')",
+    ".info-right-area button:text-is('关注')",
+    "button.follow-button:text-is('关注')"
+  ],
+  "user.following": [
+    ".user-info button:text-is('已关注')",
+    ".user-info button:text-is('互相关注')",
+    "button.follow-button:text-is('已关注')"
+  ],
+  "inbox.tab_comment": [".reds-tab-item:has-text('评论和@')", "text=评论和@"],
+  "inbox.tab_comment_active": [".reds-tab-item.active:has-text('评论和@')", ".reds-tab-item[aria-selected='true']:has-text('评论和@')"],
+  "inbox.item": [".tabs-content-container > .container", ".notification-item"],
+  "publish.tab_image": ["text=上传图文", "div.creator-tab:has-text('上传图文')"],
+  "publish.tab_video": ["text=上传视频", "div.creator-tab:has-text('上传视频')"],
+  "publish.files_image": [
+    "input.upload-input[accept*='image']",
+    "input[type='file'][accept*='image']",
+    "input[type='file'][accept*='.jpg']",
+    ".upload-input"
+  ],
+  "publish.files_video": [
+    "input.upload-input[accept*='video']",
+    "input[type='file'][accept*='video']",
+    "input[type='file'][accept*='.mp4']",
+    "div[class^='upload-content'] input.upload-input"
+  ],
+  "publish.file_item": [".img-preview-area .pr", ".upload-preview-item", ".img-container .pr"],
+  "publish.uploading": ["text=上传中", "text=处理中", ".upload-progress"],
+  "publish.upload_done": ["text=上传成功", "div.preview-new:has-text('重新上传')"],
+  "publish.upload_error": ["text=上传失败", "text=格式不支持", "div.preview-new .error"],
+  "publish.title": ["input[placeholder*='填写标题']", "div.title-container div.d-input input", "div.d-input input"],
+  "publish.body": [
+    "div[role='textbox'][contenteditable='true']",
+    "div.tiptap[contenteditable='true']",
+    "div.ql-editor",
+    "div.edit-container [contenteditable='true']"
+  ],
+  "publish.topic_item": ["#creator-editor-topic-container .item"],
+  "publish.topic_name": [".name"],
+  "publish.declare_open": ["text=添加内容类型声明", "div.declaration-wrapper div.d-select-content"],
+  "publish.declare_ai": ["div.declaration-drop-down div.d-option-content:text-is('笔记含AI合成内容')", "text=笔记含AI合成内容"],
+  "publish.declare_done": ["div.d-select-content:text-is('笔记含AI合成内容')"],
+  "publish.title_over": ["div.title-container div.max_suffix"],
+  "publish.body_over": ["div.edit-container div.length-error"],
+  "publish.cover_open": ["text=设置封面", "div.upload-cover", "div.cover-plugin-preview div.default.pointer"],
+  "publish.cover_tab": ["text=上传封面"],
+  "publish.cover_input": ["div.upload-wrapper input[type='file'][accept*='image']", "div.d-modal input[type='file'][accept*='image']"],
+  "publish.cover_confirm": ["div.d-modal-footer button:text-is('确定')", "div.d-modal-footer >> text=确定"],
+  "publish.guide_close": ["text=我知道了", ".feature-guide__btn"],
+  "publish.submit": [
+    "button:text-is('发布')",
+    "xhs-publish-btn[is-publish='true']",
+    "xhs-publish-btn",
+    ".publish-page-publish-btn button.bg-red"
+  ],
+  "publish.success": ["text=发布成功", ".success-container"]
+}

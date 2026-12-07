@@ -1,0 +1,50 @@
+<!doctype html>
+<!--
+  测试夹具：按假设写的，不是真实页面，校准后替换。
+  抖音网页版首页（假设）：页头是头像或「登录」按钮，点「登录」出登录弹窗（左边二维码）。
+  登着的时候页面自己 GET /aweme/v1/web/tab/feed/ 拿推荐内容，往下滚再拿下一批。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>抖音（假设页面）</title>
+<style>
+  body { font-family: sans-serif; padding: 24px; }
+  [hidden] { display: none !important; }
+  .feed-card { height: 260px; border-bottom: 1px solid #eee; }
+</style>
+</head>
+<body>
+<header></header>
+<main id="feed"></main>
+<script src="/fixtures/douyin/dy.js"></script>
+<script>
+  DY.chrome();
+  var loading = false;
+  async function more() {
+    if (loading) { return; }
+    loading = true;
+    var data = await DY.getJson("/aweme/v1/web/tab/feed/?count=4");
+    (data.aweme_list || []).forEach(function (aweme) {
+      var card = document.createElement("div");
+      card.className = "feed-card";
+      var link = document.createElement("a");
+      link.href = DY.base + "/video/" + aweme.aweme_id;
+      link.textContent = aweme.desc;
+      card.appendChild(link);
+      DY.$("feed").appendChild(card);
+    });
+    loading = false;
+  }
+  DY.state().then(function (s) {
+    DY.nav(s);
+    if (s.web === "done") {
+      more();
+      window.addEventListener("scroll", function () {
+        if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 300) { more(); }
+      });
+    }
+  });
+</script>
+</body>
+</html>

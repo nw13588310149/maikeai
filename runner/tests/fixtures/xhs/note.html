@@ -1,0 +1,160 @@
+<!doctype html>
+<!--
+  按假设写的，不是真实页面，校准后替换。
+  小红书网页版笔记详情页的假设版本：作者和「关注」、标题正文、评论区（单独滚动，滚到底要下一页，楼中楼可以展开）、
+  底部的点赞收藏和评论输入框。点了之后怎么反应由场景决定（成功、没反应、频繁、验证码、登录过期、被拒）。
+  用来测流程逻辑，不代表选择器对真实页面有效（契约第 23.7 节）。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>笔记（假设页面）</title>
+<style>
+  body { font-family: sans-serif; margin: 0; }
+  .note-container { margin: 20px; width: 700px; }
+  .note-scroller { height: 360px; overflow-y: auto; border: 1px solid #ccc; }
+  .note-content { min-height: 220px; }
+  .comment-item { padding: 8px; min-height: 60px; border-bottom: 1px solid #eee; }
+  .sub-comment { margin-left: 40px; }
+  .interact-container .left span { display: inline-block; padding: 6px 12px; border: 1px solid #ccc; margin-right: 6px; cursor: pointer; }
+  .content-input { min-height: 24px; border: 1px solid #999; padding: 4px; }
+  .d-toast, #red-captcha { position: fixed; top: 10px; left: 40%; background: #333; color: #fff; padding: 8px; }
+  .login-container { position: fixed; left: 30%; top: 20%; background: #fff; border: 1px solid #333; padding: 20px; }
+  [hidden] { display: none !important; }
+</style>
+<script>window.SCENARIO = /*SCENARIO*/{};</script>
+<script src="/static/common.js"></script>
+</head>
+<body>
+<div id="noteContainer" class="note-container"></div>
+<script>
+const root = document.getElementById("noteContainer");
+if (!S.web_login) loginModal("web");
+if (S.missing) {
+  root.innerHTML = '<div class="error-wrapper"><span>当前笔记暂时无法浏览</span></div>';
+} else {
+  root.innerHTML =
+    '<div class="author-container"><div class="author-wrapper">' +
+    '  <a class="name" href="/user/profile/u-author"><span class="username">作者一</span></a>' +
+    '  <button class="follow-button"></button>' +
+    '</div></div>' +
+    '<div class="note-scroller">' +
+    '  <div class="note-content"><div id="detail-title" class="title">假设笔记 ' + S.note_id + '</div><div id="detail-desc" class="desc">正文</div></div>' +
+    '  <div class="comments-el"><div class="comments-container"><div class="list-container" id="comments"></div>' +
+    '    <div class="no-comments-text" hidden>还没有评论哦</div><div class="end-container" hidden>- THE END -</div></div></div>' +
+    '</div>' +
+    '<div class="interactions engage-bar">' +
+    '  <div class="interact-container"><div class="left">' +
+    '    <span class="like-wrapper"><span class="like-lottie"></span><span class="count">12</span></span>' +
+    '    <span class="collect-wrapper"><span class="reds-icon collect-icon"></span><span class="count">3</span></span>' +
+    '  </div></div>' +
+    '  <div class="input-box"><div class="content-edit"><span class="not-active">说点什么...</span>' +
+    '    <p class="content-input" contenteditable="true" hidden></p></div></div>' +
+    '  <div class="bottom"><button class="btn submit" disabled>发送</button></div>' +
+    '</div>';
+  setup();
+}
+
+function setup() {
+  const like = root.querySelector(".like-wrapper");
+  const collect = root.querySelector(".collect-wrapper");
+  const follow = root.querySelector(".follow-button");
+  if (S.liked) like.classList.add("active");
+  if (S.favorited) collect.classList.add("collected");
+  follow.textContent = S.following ? "已关注" : "关注";
+
+  function toggle(path, body, done) {
+    if (S.toggle === "silent") return;
+    api(path, body).then(function (r) { if (react(r, "操作")) done(); });
+  }
+  like.onclick = function () { toggle("/api/sns/web/v1/note/like", {note_oid: S.note_id}, function () { like.classList.add("active"); }); };
+  collect.onclick = function () { toggle("/api/sns/web/v1/note/collect", {note_id: S.note_id}, function () { collect.classList.add("collected"); }); };
+  follow.onclick = function () { toggle("/api/sns/web/v1/user/follow", {target_user_id: "u-author"}, function () { follow.textContent = "已关注"; }); };
+
+  const list = root.querySelector("#comments");
+  const scroller = root.querySelector(".note-scroller");
+  let cursor = "";
+  let more = true;
+  let busy = false;
+
+  function item(c, sub) {
+    const div = document.createElement("div");
+    div.className = "comment-item" + (sub ? " sub-comment" : "");
+    div.id = "comment-" + c.id;
+    div.innerHTML = '<div class="right"><div class="author"><a class="name"></a></div>' +
+      '<div class="content"><span class="note-text"></span></div>' +
+      '<div class="interactions"><div class="reply icon-container">回复</div></div></div>';
+    div.querySelector(".name").textContent = (c.user_info || {}).nickname || "";
+    div.querySelector(".note-text").textContent = c.content;
+    div.querySelector(".reply").onclick = function () { openInput(c.id); };
+    return div;
+  }
+
+  function addParent(c) {
+    const parent = document.createElement("div");
+    parent.className = "parent-comment";
+    parent.appendChild(item(c, false));
+    (c.sub_comments || []).forEach(function (s) { parent.appendChild(item(s, true)); });
+    if (c.id === "c1") {
+      const show = document.createElement("div");
+      show.className = "show-more";
+      show.textContent = "展开 1 条回复";
+      show.onclick = function () {
+        show.remove();
+        parent.appendChild(item({id: "c1-2", content: "折叠起来的回复", user_info: {nickname: "评论人c1-2"}}, true));
+      };
+      parent.appendChild(show);
+    }
+    list.appendChild(parent);
+  }
+
+  async function load() {
+    if (busy || !more) return;
+    busy = true;
+    const r = await api("/api/sns/web/v2/comment/page?note_id=" + S.note_id + "&cursor=" + cursor + "&top_comment_id=&image_formats=jpg");
+    busy = false;
+    if (!react(r, "加载")) { more = false; return; }
+    const d = r.data.data || {};
+    (d.comments || []).forEach(addParent);
+    cursor = d.cursor || "";
+    more = !!d.has_more;
+    if (!more) root.querySelector(list.children.length ? ".end-container" : ".no-comments-text").hidden = false;
+  }
+  scroller.addEventListener("scroll", function () {
+    if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 40) load();
+  });
+  load();
+
+  const opener = root.querySelector(".not-active");
+  const input = root.querySelector(".content-input");
+  const submit = root.querySelector(".submit");
+  let target = "";
+  function openInput(id) {
+    target = id || "";
+    opener.hidden = true;
+    input.hidden = false;
+    input.focus();
+  }
+  opener.onclick = function () { openInput(""); };
+  input.addEventListener("input", function () { submit.disabled = !input.textContent.trim(); });
+
+  function append(id, text) {
+    const c = {id: id, content: text, user_info: {nickname: "测试号"}};
+    const node = item(c, !!target);
+    const host = target ? document.getElementById("comment-" + target) : null;
+    if (host) host.after(node); else list.prepend(node);
+    input.textContent = "";
+    submit.disabled = true;
+  }
+  submit.onclick = function () {
+    const text = input.textContent.trim();
+    if (S.comment === "silent") return;
+    if (S.comment === "dom_only") { append("local-1", text); return; }
+    api("/api/sns/web/v1/comment/post", {note_id: S.note_id, content: text, target_comment_id: target, at_users: []}).then(function (r) {
+      if (react(r, "评论")) append(((r.data.data || {}).comment || {}).id || "new", text);
+    });
+  };
+}
+</script>
+</body>
+</html>

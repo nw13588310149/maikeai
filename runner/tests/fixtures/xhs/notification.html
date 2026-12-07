@@ -1,0 +1,39 @@
+<!doctype html>
+<!--
+  按假设写的，不是真实页面，校准后替换。
+  小红书网页版通知页的假设版本：「评论和@」「赞和收藏」「新增关注」三个分区，默认是「评论和@」，打开就要第一页。
+  用来测流程逻辑，不代表选择器对真实页面有效（契约第 23.7 节）。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>通知（假设页面）</title>
+<style>
+  body { font-family: sans-serif; margin: 20px; }
+  .reds-tab-item { display: inline-block; padding: 6px 12px; }
+  .reds-tab-item.active { border-bottom: 2px solid #ff2442; }
+  .container { padding: 8px; border-bottom: 1px solid #eee; }
+</style>
+<script>window.SCENARIO = /*SCENARIO*/{};</script>
+<script src="/static/common.js"></script>
+</head>
+<body>
+<div class="reds-tabs-list">
+  <div class="reds-tab-item active">评论和@</div><div class="reds-tab-item">赞和收藏</div><div class="reds-tab-item">新增关注</div>
+</div>
+<div class="tabs-content-container" id="list"></div>
+<script>
+if (!S.web_login) loginModal("web");
+api("/api/sns/web/v1/you/mentions?num=20&cursor=").then(function (r) {
+  if (!react(r, "加载")) return;
+  const list = document.getElementById("list");
+  ((r.data.data || {}).message_list || []).forEach(function (m) {
+    const div = document.createElement("div");
+    div.className = "container";
+    div.textContent = ((m.user_info || {}).nickname || "") + "：" + ((m.comment_info || {}).content || "");
+    list.appendChild(div);
+  });
+});
+</script>
+</body>
+</html>

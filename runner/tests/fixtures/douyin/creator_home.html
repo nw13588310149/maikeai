@@ -1,0 +1,26 @@
+<!doctype html>
+<!--
+  测试夹具：按假设写的，不是真实页面，校准后替换。
+  抖音创作者中心首页（假设）：页头有头像、昵称、抖音号，侧栏有「发布视频」按钮。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>创作者中心首页（假设页面）</title>
+<style>
+  body { font-family: sans-serif; padding: 24px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="creator-header">
+  <img class="header-avatar" width="32" height="32" alt=""
+       src="data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2232%22 height=%2232%22/%3E">
+  <span class="user-name">测试抖音号</span>
+  <span class="user-unique_id">抖音号：dy_test_01</span>
+</div>
+<nav><button type="button" id="upload">发布视频</button></nav>
+<script src="/fixtures/douyin/dy.js"></script>
+<script>DY.chrome();</script>
+</body>
+</html>

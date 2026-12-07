@@ -1,0 +1,141 @@
+/*
+ * 画布（团队页的高级模式）对 React Flow 默认样式的覆盖。只作用在 .mk-flow 里面，不动全局样式。
+ * React Flow 13 的样式在 @layer xyflow 里，这里的规则没分层，优先级天然更高。
+ * 颜色都取 DESIGN.md 的色值：brand #1f5eff、mist #e3eaf6、mist-2 #c9d5ea、mist-3 #7b8cab、ground #f4f7fd。
+ */
+
+.mk-flow {
+  --xy-edge-stroke: #7b8cab;
+  --xy-edge-stroke-width: 1.5;
+  --xy-edge-stroke-selected: #7b8cab;
+  --xy-node-boxshadow-selected: none;
+  --xy-attribution-background-color: rgb(255 255 255 / 0.7);
+  font-family: inherit;
+}
+
+/* 节点的外壳不要自带的边框、底色和内边距：卡片自己画 */
+.mk-flow .react-flow__node {
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+}
+.mk-flow .react-flow__node.draggable {
+  cursor: grab;
+}
+.mk-flow .react-flow__node.dragging {
+  cursor: grabbing;
+}
+.mk-flow .react-flow__node.dragging .mk-flow-card {
+  box-shadow: 0 10px 28px -12px rgb(14 26 51 / 0.32);
+}
+/* 用键盘走到节点上：外面一圈淡蓝，和输入框聚焦时一个样子 */
+.mk-flow .react-flow__node:focus,
+.mk-flow .react-flow__node:focus-visible {
+  outline: none;
+}
+.mk-flow .react-flow__node:focus-visible .mk-flow-card {
+  box-shadow: 0 0 0 4px rgb(31 94 255 / 0.18);
+}
+
+/* 连接点只是连线的落脚处，不能拉线：缩成一个小点，不接收鼠标 */
+.mk-flow .react-flow__handle {
+  width: 7px;
+  height: 7px;
+  min-width: 0;
+  min-height: 0;
+  border: 1.5px solid #ffffff;
+  background: #7b8cab;
+  pointer-events: none;
+}
+
+.mk-flow .react-flow__edge {
+  cursor: default;
+}
+.mk-flow .react-flow__edge.is-running .react-flow__edge-path {
+  stroke: #1f5eff;
+}
+
+/* 连线中点的加号：平时看不见，鼠标移到线上、移到它上面，或者用键盘走到它时出现 */
+.mk-flow-add {
+  position: absolute;
+  display: flex;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #1f5eff;
+  box-shadow: inset 0 0 0 1px #c9d5ea;
+  opacity: 0;
+  pointer-events: all;
+  cursor: pointer;
+  transition: opacity 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+.mk-flow-add::before {
+  /* 把能点到的范围放大到 44px */
+  content: '';
+  position: absolute;
+  inset: -9px;
+}
+.mk-flow-add.is-shown,
+.mk-flow-add:hover,
+.mk-flow-add:focus-visible {
+  opacity: 1;
+}
+.mk-flow-add:hover,
+.mk-flow-add:focus-visible {
+  background: #e4ecff;
+  box-shadow: inset 0 0 0 1px #1f5eff;
+  outline: none;
+}
+/* 总图上的加号一直看得见：那里加的是员工，是这张图最主要的操作 */
+.mk-flow-add.is-always {
+  opacity: 1;
+}
+
+/* 缩放按钮：细线描边的一小条，不用投影 */
+.mk-flow .react-flow__controls {
+  overflow: hidden;
+  border: 1px solid #e3eaf6;
+  border-radius: 12px;
+  box-shadow: none;
+}
+.mk-flow .react-flow__controls-button {
+  width: 30px;
+  height: 30px;
+  border-bottom: 1px solid #e3eaf6;
+  color: #4a5873;
+}
+.mk-flow .react-flow__controls-button:last-child {
+  border-bottom: 0;
+}
+.mk-flow .react-flow__controls-button:hover {
+  background: #f4f7fd;
+  color: #1f5eff;
+}
+.mk-flow .react-flow__controls-button svg {
+  fill: currentColor;
+}
+
+.mk-flow .react-flow__attribution {
+  border-top-left-radius: 8px;
+  font-size: 10px;
+}
+.mk-flow .react-flow__attribution a {
+  color: #5f6d88;
+}
+
+/* 系统开了「减少动态效果」：连线不流动 */
+@media (prefers-reduced-motion: reduce) {
+  .mk-flow .react-flow__edge.animated path {
+    animation: none;
+    stroke-dasharray: none;
+  }
+  .mk-flow-add {
+    transition: none;
+  }
+}

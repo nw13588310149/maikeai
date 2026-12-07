@@ -1,0 +1,32 @@
+<!doctype html>
+<!--
+  测试夹具：按假设写的，不是真实页面，校准后替换。
+  抖音创作者中心的作品管理页（假设）：列出测试服务器记下的、发布成功的作品标题。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>作品管理（假设页面）</title>
+<style>
+  body { font-family: sans-serif; padding: 24px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>作品管理</h1>
+<div id="list"></div>
+<script src="/fixtures/douyin/dy.js"></script>
+<script>
+  DY.chrome();
+  fetch(DY.base + "/__posts").then(function (r) { return r.json(); }).then(function (data) {
+    var html = "";
+    (data.titles || []).forEach(function (title) {
+      html += "<div class='video-card'><span class='info-title'></span></div>";
+    });
+    DY.$("list").innerHTML = html;
+    var nodes = DY.$("list").querySelectorAll(".info-title");
+    (data.titles || []).forEach(function (title, index) { nodes[index].textContent = title; });
+  });
+</script>
+</body>
+</html>

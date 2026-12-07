@@ -1,0 +1,57 @@
+<!doctype html>
+<!--
+  按假设写的，不是真实页面，校准后替换。
+  小红书网页版搜索结果页的假设版本：按地址里的 keyword 要第一页，滚到底要下一页；鼠标移到「筛选」上出现排序选项，点「最新」重新要第一页。
+  用来测流程逻辑，不代表选择器对真实页面有效（契约第 23.7 节）。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>搜索结果（假设页面）</title>
+<style>
+  body { font-family: sans-serif; margin: 0; }
+  .side-bar { position: fixed; left: 0; top: 0; width: 120px; list-style: none; padding: 12px; }
+  .main-container { margin-left: 160px; }
+  .filter-box { position: relative; height: 40px; }
+  .filter { display: inline-block; padding: 6px; border: 1px solid #999; }
+  .filter-panel { position: absolute; top: 36px; left: 0; background: #fff; border: 1px solid #999; padding: 8px; z-index: 5; }
+  .filter-panel .tags { display: inline-block; padding: 4px 10px; margin: 2px; border: 1px solid #ccc; }
+  section.note-item { display: block; height: 400px; border: 1px solid #ddd; margin: 8px; }
+  section.note-item a.cover { display: block; height: 300px; background: #fafafa; }
+  .d-toast, #red-captcha { position: fixed; top: 10px; left: 40%; background: #333; color: #fff; padding: 8px; }
+  [hidden] { display: none !important; }
+</style>
+<script>window.SCENARIO = /*SCENARIO*/{};</script>
+<script src="/static/common.js"></script>
+</head>
+<body>
+<div id="app"><div class="main-container">
+  <div class="filter-box">
+    <div class="filter">筛选</div>
+    <div class="filter-panel" hidden>
+      <div class="filters"><span>排序依据</span><div class="tags active">综合</div><div class="tags">最新</div></div>
+    </div>
+  </div>
+  <div class="feeds-container" id="feeds"></div>
+</div></div>
+<script>
+document.body.prepend(sideBar());
+if (!S.web_login) loginModal("web");
+const keyword = new URLSearchParams(location.search).get("keyword") || "";
+let sort = "general";
+const list = feedList(document.getElementById("feeds"), function (page) {
+  return api("/api/sns/web/v1/search/notes", {keyword: keyword, page: page, page_size: 20, sort: sort, note_type: 0});
+});
+const panel = document.querySelector(".filter-panel");
+document.querySelector(".filter").addEventListener("mouseenter", function () { panel.hidden = false; });
+panel.querySelectorAll(".tags").forEach(function (tag) {
+  tag.addEventListener("click", function () {
+    sort = tag.textContent === "最新" ? "time_descending" : "general";
+    panel.hidden = true;
+    list.reset();
+  });
+});
+list.next();
+</script>
+</body>
+</html>

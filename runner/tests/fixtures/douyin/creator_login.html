@@ -1,0 +1,33 @@
+<!doctype html>
+<!--
+  测试夹具：按假设写的，不是真实页面，校准后替换。
+  抖音创作者中心的登录页（假设）：左边是扫码登录，二维码在 #animate_qrcode_container 里（没有 aria-label，用来测候选链回退）。
+  手机扫码、确认、二维码过期由测试服务器的 /__login 模拟；确认后跳到 /creator-micro/home。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>抖音创作者中心（假设页面）</title>
+<style>
+  body { font-family: sans-serif; padding: 24px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>抖音创作者中心</h1>
+<div class="scan_qrcode_login_content">
+  <div role="tablist"><div role="tab">扫码登录</div><div role="tab">验证码登录</div></div>
+  <div id="animate_qrcode_container"><img id="qr" width="140" height="140" alt=""></div>
+  <div id="scanned" hidden>扫码成功，请在手机上确认</div>
+  <div id="expired" hidden>二维码已失效 <span id="refresh">点击刷新</span></div>
+</div>
+<script src="/fixtures/douyin/dy.js"></script>
+<script>
+  DY.chrome();
+  DY.$("refresh").addEventListener("click", function () { fetch("/__login?surface=creator&refresh=1"); });
+  DY.poll("creator", { qr: "qr", scanned: "scanned", expired: "expired" }, function () {
+    location.href = DY.base + "/creator-micro/home";
+  });
+</script>
+</body>
+</html>

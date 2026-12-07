@@ -1,0 +1,151 @@
+<!doctype html>
+<!--
+  测试夹具：按假设写的，不是真实页面，校准后替换。
+  抖音创作者中心的上传页和发布编辑页（假设，同一个页面里切换）：
+  选视频 → 进入编辑页、显示「上传中」→ 过一会儿出现「重新上传」（传完）或「上传失败」；
+  切到「发布图文」选图片 → 「上传中」→ 出现缩略图；标题、正文（可编辑区）、封面弹窗、自主声明弹窗、发布按钮。
+  点发布后页面自己 POST /web/api/media/aweme/create/，按测试服务器的场景返回成功、拒绝、频繁、验证码等。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>发布作品（假设页面）</title>
+<style>
+  body { font-family: sans-serif; padding: 24px; }
+  [hidden] { display: none !important; }
+  .semi-modal-content, .dy-creator-content-modal { border: 1px solid #999; padding: 12px; margin: 8px 0; }
+  .zone-container { min-height: 60px; border: 1px solid #ccc; padding: 6px; }
+  .img-item { display: inline-block; width: 40px; height: 40px; background: #ddd; margin: 2px; }
+</style>
+</head>
+<body>
+<div class="container-upload" id="picker">
+  <div role="tablist">
+    <div role="tab" id="tab-video">发布视频</div>
+    <div role="tab" id="tab-image">发布图文</div>
+  </div>
+  <input type="file" class="upload-btn-input" accept="video/*" id="video-input" style="display:none">
+  <input type="file" accept="image/*" multiple id="image-input" style="display:none">
+  <button type="button" id="pick">上传视频</button>
+</div>
+
+<section id="editor" hidden>
+  <div class="progress-div" id="progress" hidden><div id="progress-text">上传中 0%</div></div>
+  <div class="long-card-video" id="done" hidden><div>重新上传</div></div>
+  <div class="image-list" id="images"></div>
+  <p><input id="title" placeholder="填写作品标题，为作品获得更多流量" size="40"></p>
+  <div class="zone-container" contenteditable="true" id="desc"></div>
+  <div class="cover-area" id="cover-area"><span id="cover-entry">选择封面</span></div>
+  <div class="dy-creator-content-modal" id="cover-modal" hidden>
+    <div>设置竖封面</div>
+    <div class="semi-upload"><div class="semi-upload-drag-area-main-text">点击上传文件或拖拽文件到这里</div>
+      <input type="file" class="semi-upload-hidden-input" accept="image/*" id="cover-input" style="display:none"></div>
+    <button type="button" id="cover-done" disabled>完成</button>
+  </div>
+  <div id="declare-entry">请选择自主声明</div>
+  <div class="semi-modal-content" id="declare-dialog" hidden>
+    <div>请选择声明类型（单选）</div>
+    <label class="semi-radio"><input type="radio" name="declare" value="ai"><span class="semi-radio-addon">内容由AI生成</span></label>
+    <label class="semi-radio"><input type="radio" name="declare" value="repost"><span class="semi-radio-addon">内容为转载信息</span></label>
+    <button type="button" class="semi-button-primary" id="declare-ok">确定</button>
+  </div>
+  <div id="need-cover" hidden>请设置封面后再发布</div>
+  <button type="button" id="publish" disabled>发布</button>
+</section>
+
+<script src="/fixtures/douyin/dy.js"></script>
+<script>
+  DY.chrome();
+  var S = {};
+  var mode = "video";
+  var files = [];
+  var cover = false;
+  var declared = "";
+  DY.state().then(function (s) { S = s; });
+
+  DY.$("tab-image").addEventListener("click", function () { mode = "image_text"; });
+  DY.$("tab-video").addEventListener("click", function () { mode = "video"; });
+
+  function enterEditor(kind) {
+    history.pushState({}, "", DY.base + "/creator-micro/content/post/" + kind + "?enter_from=publish_page");
+    DY.hide("picker");
+    DY.show("editor");
+    DY.show("progress");
+  }
+
+  function finishUpload(onDone) {
+    var step = 0;
+    var timer = setInterval(function () {
+      step += 1;
+      DY.$("progress-text").textContent = "上传中 " + Math.min(99, step * 20) + "%";
+      if (S.upload === "stuck") { return; }
+      if (step * 150 < (S.upload_ms || 600)) { return; }
+      clearInterval(timer);
+      if (S.upload === "fail") {
+        DY.$("progress-text").textContent = "上传失败";
+        return;
+      }
+      DY.hide("progress");
+      onDone();
+      DY.$("publish").disabled = false;
+    }, 150);
+  }
+
+  DY.$("video-input").addEventListener("change", function (event) {
+    files = Array.from(event.target.files).map(function (f) { return f.name; });
+    enterEditor("video");
+    finishUpload(function () { DY.show("done"); });
+  });
+
+  DY.$("image-input").addEventListener("change", function (event) {
+    files = Array.from(event.target.files).map(function (f) { return f.name; });
+    enterEditor("image");
+    DY.hide("cover-area");
+    finishUpload(function () {
+      var count = files.length - (S.drop_image ? 1 : 0);
+      var html = "";
+      for (var i = 0; i < count; i++) { html += "<span class='img-item'></span>"; }
+      DY.$("images").innerHTML = html;
+    });
+  });
+
+  DY.$("cover-entry").addEventListener("click", function () { DY.show("cover-modal"); });
+  DY.$("cover-input").addEventListener("change", function () {
+    setTimeout(function () { DY.$("cover-done").disabled = false; }, 300);
+  });
+  DY.$("cover-done").addEventListener("click", function () {
+    cover = true;
+    DY.hide("cover-modal");
+  });
+
+  DY.$("declare-entry").addEventListener("click", function () { DY.show("declare-dialog"); });
+  DY.$("declare-ok").addEventListener("click", function () {
+    var picked = document.querySelector("input[name=declare]:checked");
+    if (picked) {
+      declared = picked.value;
+      DY.$("declare-entry").textContent = picked.value === "ai" ? "内容由AI生成" : "内容为转载信息";
+    }
+    DY.hide("declare-dialog");
+  });
+
+  DY.$("publish").addEventListener("click", async function () {
+    if (S.act === "need_cover") {
+      DY.show("need-cover");
+      return;
+    }
+    var body = {
+      format: mode,
+      title: DY.$("title").value,
+      desc: DY.$("desc").innerText,
+      files: files,
+      cover: cover,
+      declared: declared
+    };
+    var data = await DY.send("/web/api/media/aweme/create/", body);
+    if (data && data.status_code === 0) {
+      setTimeout(function () { location.href = DY.base + "/creator-micro/content/manage?enter_from=publish"; }, 300);
+    }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+<!doctype html>
+<!--
+  按假设写的，不是真实页面，校准后替换。
+  小红书网页版首页（推荐流）的假设版本：登录后左边有「我」，中间是笔记卡片，滚到底加载下一页；没登录时只有「登录」按钮。
+  用来测流程逻辑，不代表选择器对真实页面有效（契约第 23.7 节）。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>小红书 - 你的生活指南（假设页面）</title>
+<style>
+  body { font-family: sans-serif; margin: 0; }
+  .side-bar { position: fixed; left: 0; top: 0; width: 120px; list-style: none; padding: 12px; }
+  .main-container { margin-left: 160px; }
+  section.note-item { display: block; height: 400px; border: 1px solid #ddd; margin: 8px; }
+  section.note-item a.cover { display: block; height: 300px; background: #fafafa; }
+  .login-container { position: fixed; left: 30%; top: 20%; background: #fff; border: 1px solid #333; padding: 20px; }
+  .d-toast, #red-captcha { position: fixed; top: 10px; left: 40%; background: #333; color: #fff; padding: 8px; }
+  [hidden] { display: none !important; }
+</style>
+<script>window.SCENARIO = /*SCENARIO*/{};</script>
+<script src="/static/common.js"></script>
+</head>
+<body>
+<div id="app"><div class="main-container"><div class="feeds-container" id="feeds"></div></div></div>
+<script>
+document.body.prepend(sideBar());
+if (S.web_login) {
+  feedList(document.getElementById("feeds"), function (page) {
+    return api("/api/sns/web/v1/homefeed", {cursor_score: "", num: 4, page: page});
+  }).next();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+<!doctype html>
+<!--
+  按假设写的，不是真实页面，校准后替换。
+  小红书创作服务平台登录页的假设版本：默认是手机号短信登录，右上角的小图标切到「APP扫一扫登录」的二维码。
+  用来测流程逻辑（切到扫码、二维码回传、已扫码、过期刷新），不代表选择器对真实页面有效（契约第 23.7 节）。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>小红书创作服务平台 - 登录（假设页面）</title>
+<style>
+  body { font-family: sans-serif; }
+  .login-box-container { width: 360px; margin: 60px auto; border: 1px solid #ccc; padding: 20px; position: relative; }
+  .css-wemwzq { position: absolute; right: 8px; top: 8px; cursor: pointer; }
+  [hidden] { display: none !important; }
+</style>
+<script>window.SCENARIO = /*SCENARIO*/{};</script>
+<script src="/static/common.js"></script>
+</head>
+<body>
+<div class="login-box-container">
+  <img class="css-wemwzq" src="/static/switch.svg" width="40" height="40" alt="">
+  <div id="phone"><div>短信登录</div><input placeholder="手机号"><input placeholder="验证码"><button>登 录</button></div>
+  <div id="scan" hidden>
+    <div>APP扫一扫登录</div>
+    <div class="qr-wrap"><img width="120" height="120" alt=""></div>
+    <div class="status"></div>
+  </div>
+</div>
+<script>
+const scan = document.getElementById("scan");
+document.querySelector(".css-wemwzq").onclick = function () {
+  document.getElementById("phone").hidden = true;
+  scan.hidden = false;
+  pollQr("creator", scan.querySelector("img"), scan.querySelector(".status"), function () { location.href = "/new/home"; });
+};
+</script>
+</body>
+</html>

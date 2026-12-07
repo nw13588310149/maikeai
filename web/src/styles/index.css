@@ -1,0 +1,577 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * 视觉体系：晴空蓝（见项目根目录的 DESIGN.md）
+ * - 白色卡片浮在很浅的蓝灰底色上，右上角有一点天光
+ * - 品牌蓝 = 主操作、团队在干活；暖橙 = 轮到你拍板（全站只有这一个意思）；绿 = 已完成；红 = 出错或不可撤销
+ * - 大圆角（卡片 16，输入框 12，按钮全圆），投影带蓝调，用了投影就不再叠描边
+ * - 标题是粗黑体，数字用 Archivo
+ * 颜色值与 tailwind.config.js 一一对应。
+ */
+:root {
+  --header-h: 60px;
+  --tabbar-h: 58px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  color-scheme: light;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    scrollbar-color: #b3c3e0 transparent;
+    scrollbar-width: thin;
+  }
+
+  body {
+    background-color: #f4f7fd;
+    color: #0e1a33;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans SC Variable", system-ui, sans-serif;
+    font-size: 14px;
+    line-height: 22px;
+    min-height: 100vh;
+    min-height: 100dvh;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overscroll-behavior-y: none;
+    caret-color: #1f5eff;
+  }
+
+  ::selection {
+    background-color: #1f5eff;
+    color: #ffffff;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: #b3c3e0;
+    border: 3px solid transparent;
+    background-clip: content-box;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: #8fa5cc;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  button, a, [role='button'], input[type='checkbox'], label[for] {
+    touch-action: manipulation;
+  }
+
+  a {
+    text-underline-offset: 4px;
+    text-decoration-thickness: 1px;
+  }
+
+  :focus-visible {
+    outline: 2px solid #1f5eff;
+    outline-offset: 2px;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  /* 中文段落收尾不留孤字 */
+  p, dd {
+    text-wrap: pretty;
+  }
+
+  /* 官网（pages/sky）挂载时：页面底色是白的，锚点滚动带过渡 */
+  html.sky-root body {
+    background-color: #ffffff;
+  }
+  html.sky-root {
+    scroll-behavior: smooth;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html.sky-root {
+      scroll-behavior: auto;
+    }
+  }
+
+  .num, table, .kpi-value {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  /* 粗黑标题：思源黑体 900，拉丁字母和数字走 Archivo */
+  .sky-display {
+    font-family: "Archivo Variable", "Noto Sans SC Variable", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif;
+    font-weight: 900;
+    letter-spacing: -0.02em;
+  }
+
+  /* 数字：Archivo 粗体，等宽数字 */
+  .sky-num {
+    font-family: "Archivo Variable", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums lining-nums;
+    letter-spacing: -0.02em;
+  }
+
+  /* 官网的字号比应用内大一档 */
+  .sky {
+    background-color: #ffffff;
+    color: #0e1a33;
+    font-size: 15px;
+    line-height: 26px;
+  }
+  .sky :focus-visible {
+    outline-offset: 3px;
+  }
+
+  /* 官网首屏的天光：浅蓝从右上方漫下来，往下收成白色 */
+  .sky-ground {
+    background-image:
+      radial-gradient(900px 560px at 86% -6%, #d3e2ff 0%, rgba(211, 226, 255, 0) 68%),
+      radial-gradient(700px 420px at 4% 8%, #eaf1ff 0%, rgba(234, 241, 255, 0) 70%),
+      linear-gradient(180deg, #f4f8ff 0%, #ffffff 78%);
+  }
+
+  /* 应用内的底色：很浅的蓝灰，右上角留一点天光（比官网淡得多，不抢内容） */
+  .sky-app {
+    background-color: #f4f7fd;
+    background-image: radial-gradient(1100px 480px at 92% -120px, #dfe9ff 0%, rgba(223, 233, 255, 0) 70%);
+    background-repeat: no-repeat;
+  }
+
+  /* 卡片：白底、16 圆角、柔和投影，直接放在底色上。不描边，不套卡片 */
+  .card {
+    background-color: #ffffff;
+    border-radius: 16px;
+    box-shadow: 0 1px 2px rgb(14 26 51 / 0.04), 0 8px 24px -16px rgb(14 26 51 / 0.16);
+  }
+
+  /* 白底上的分区（弹窗里、卡片里）：只描一圈细线，不用投影 */
+  .card-flat {
+    background-color: #ffffff;
+    border-radius: 16px;
+    box-shadow: inset 0 0 0 1px #e3eaf6;
+  }
+
+  /* 卡片里的次级区域：浅底色块 */
+  .panel-muted {
+    background-color: #f4f7fd;
+    border-radius: 12px;
+  }
+
+  .page-narrow {
+    @apply mx-auto w-full max-w-3xl;
+  }
+
+  /* 手机端可点区域补足到 44×44，视觉尺寸不变 */
+  .hit {
+    position: relative;
+  }
+  .hit::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+
+  .pressable {
+    transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, color 150ms ease, transform 120ms cubic-bezier(0.16, 1, 0.3, 1), opacity 120ms ease;
+  }
+  .pressable:active {
+    transform: translateY(1px);
+  }
+
+  /* 状态标签：全圆角、浅底深字。蓝 = 团队在干活；绿 = 已完成；橙 = 轮到你；红 = 出问题；灰 = 其他 */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 22px;
+    padding: 0 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: 500;
+    white-space: nowrap;
+    flex: none;
+    background-color: #e9eef8;
+    color: #4a5873;
+  }
+  .pill-accent {
+    background-color: #e4ecff;
+    color: #1647d6;
+  }
+  .pill-positive {
+    background-color: #dcf5e6;
+    color: #0b6e3a;
+  }
+  .pill-warning {
+    background-color: #fff0e3;
+    color: #b34700;
+  }
+  .pill-negative {
+    background-color: #fee4e2;
+    color: #b42318;
+  }
+
+  /* 骨架加载：静态淡色块，无流光 */
+  .skeleton {
+    background-color: #e9eef8;
+    border-radius: 8px;
+  }
+
+  /* 数据表格：无斑马纹、无底色表头、细分割线、数字右对齐 */
+  .mk-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .mk-table th {
+    height: 40px;
+    padding: 0 12px;
+    text-align: left;
+    font-size: 12px;
+    font-weight: 500;
+    color: #5f6d88;
+    border-bottom: 1px solid #e3eaf6;
+    white-space: nowrap;
+  }
+  .mk-table td {
+    padding: 14px 12px;
+    border-bottom: 1px solid #e3eaf6;
+    vertical-align: top;
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .mk-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  .mk-table th.num-col,
+  .mk-table td.num-col {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /*
+   * 登录注册页：一整屏的晴空。做法参照 iOS 天气：天空渐变、右上角太阳的暖光、慢慢飘的云，
+   * 上面浮着磨砂玻璃面板。全站只有这里用磨砂材质（见 DESIGN.md 第 10 节）。
+   */
+  .auth-sky {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    background-color: #3b76ff;
+    background-image:
+      radial-gradient(64vmax 64vmax at 92% -14%, rgba(255, 214, 170, 0.96) 0%, rgba(255, 190, 130, 0.42) 26%, rgba(255, 180, 120, 0) 54%),
+      radial-gradient(90vmax 80vmax at -12% -6%, #0f3fd9 0%, rgba(15, 63, 217, 0) 62%),
+      linear-gradient(180deg, #1f5eff 0%, #4a83ff 36%, #9cbeff 66%, #e3edff 100%);
+  }
+  .auth-cloud {
+    position: absolute;
+    border-radius: 50%;
+    background-color: #ffffff;
+    filter: blur(42px);
+    will-change: transform;
+    animation: auth-drift 46s ease-in-out infinite alternate;
+  }
+  /* 厚材质：表单面板。白得多一些，保证上面的深色字清楚 */
+  .auth-glass {
+    background-color: rgb(255 255 255 / 0.74);
+    -webkit-backdrop-filter: blur(28px) saturate(1.6);
+    backdrop-filter: blur(28px) saturate(1.6);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.72),
+      0 40px 80px -36px rgb(11 47 158 / 0.55),
+      0 10px 24px -14px rgb(11 47 158 / 0.25);
+  }
+  /* 薄材质：两边漂着的小组件 */
+  .auth-tile {
+    background-color: rgb(255 255 255 / 0.62);
+    -webkit-backdrop-filter: blur(20px) saturate(1.5);
+    backdrop-filter: blur(20px) saturate(1.5);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.6),
+      0 24px 48px -28px rgb(11 47 158 / 0.5);
+    transition: translate 500ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .auth-float {
+    animation: auth-float 8s ease-in-out infinite alternate;
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .auth-glass {
+      background-color: rgb(255 255 255 / 0.95);
+    }
+    .auth-tile {
+      background-color: rgb(255 255 255 / 0.9);
+    }
+  }
+
+  /*
+   * 科技元素（DESIGN.md 第 11 节）：只用在 AI 干活的四处（助手页、生成工作台、岗位画布、总览的战报区）。
+   * 写法参考 magicui（MIT）的 grid-pattern、dot-pattern、border-beam、shine-border、ripple，改成了纯 CSS，没有引动画库。
+   * 都放在 components 层：需要绝对定位、改尺寸时直接加 Tailwind 工具类就能盖过这里的默认值。
+   */
+
+  /* 细网格：24px，线色是 mist 的一半透明度，四周淡出。画在 ::before 上，所以加在有内容的容器上也不会把内容一起遮掉 */
+  .tech-grid {
+    position: relative;
+    isolation: isolate;
+  }
+  .tech-grid::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image:
+      linear-gradient(to right, var(--tech-grid-line, rgb(227 234 246 / 0.5)) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--tech-grid-line, rgb(227 234 246 / 0.5)) 1px, transparent 1px);
+    background-size: 24px 24px;
+    background-position: center top;
+    -webkit-mask-image: radial-gradient(ellipse 78% 72% at 50% 42%, #000 30%, transparent 100%);
+    mask-image: radial-gradient(ellipse 78% 72% at 50% 42%, #000 30%, transparent 100%);
+  }
+
+  /* 点阵：16px 间距，只给画布用。只设 background-image，底色照旧由元素自己定 */
+  .tech-dots {
+    background-image: radial-gradient(circle at 1px 1px, #c9d5ea 1px, transparent 1.5px);
+    background-size: 16px 16px;
+  }
+
+  /* 光晕：一团 brand 色，最高 16% 透明度。纯装饰，大小和位置用工具类定（默认 480×360） */
+  .tech-glow {
+    position: absolute;
+    width: 480px;
+    height: 360px;
+    border-radius: 50%;
+    pointer-events: none;
+    background-image: radial-gradient(closest-side, rgb(31 94 255 / 0.16) 0%, rgb(31 94 255 / 0.07) 45%, rgb(31 94 255 / 0) 100%);
+  }
+
+  /*
+   * 流光描边：tech-beam 是一圈静态的蓝色细线；再加 is-live 才转，表示「AI 此刻正在干活」。
+   * 描边画在 ::after 上，用遮罩挖掉中间，不占位置、不挡点击，圆角跟随元素。
+   */
+  .tech-beam {
+    position: relative;
+  }
+  .tech-beam::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    /* 不支持遮罩合成的旧浏览器：用内阴影画这一圈 */
+    box-shadow: inset 0 0 0 1px rgb(31 94 255 / 0.55);
+  }
+  @supports ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
+    .tech-beam::after {
+      box-shadow: none;
+      padding: 1px;
+      background: rgb(31 94 255 / 0.55);
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    }
+    /*
+     * --tech-beam-dim 是注册过的属性（初始值 0.16）。不支持 @property 的浏览器读不到它，var() 落到后备值 1，
+     * 暗的那半圈也变成实色，于是整圈是静态的蓝色描边，而不是一段停住不动的光。
+     */
+    .tech-beam.is-live::after {
+      padding: 1.5px;
+      background: conic-gradient(
+        from var(--tech-beam-angle, 0deg),
+        rgb(31 94 255 / var(--tech-beam-dim, 1)) 0deg,
+        #1f5eff 80deg,
+        #6ea8ff 130deg,
+        rgb(31 94 255 / var(--tech-beam-dim, 1)) 200deg,
+        rgb(31 94 255 / var(--tech-beam-dim, 1)) 360deg
+      );
+      animation: tech-beam-spin 2.8s linear infinite;
+    }
+  }
+
+  /* 扫光：生成中的占位块，代替普通骨架屏 */
+  .tech-scan {
+    position: relative;
+    overflow: hidden;
+    background-color: #f2f6ff;
+  }
+  .tech-scan::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image: linear-gradient(100deg, rgb(110 168 255 / 0) 30%, rgb(110 168 255 / 0.3) 50%, rgb(110 168 255 / 0) 70%);
+    transform: translateX(-100%);
+    animation: tech-scan 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  /* 工具面板：白底、16 圆角、一圈 mist 细线，没有投影 */
+  .tech-panel {
+    background-color: #ffffff;
+    border-radius: 16px;
+    border: 1px solid #e3eaf6;
+  }
+
+  /* 机器味的小字：模型名、参数值、编号、耗时、额度 */
+  .tech-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    line-height: 18px;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    color: #5f6d88;
+  }
+
+  /* 涟漪点：8px 圆点加一圈向外扩散的涟漪。颜色跟文字色走（默认蓝；在线用 text-ok） */
+  .tech-pulse {
+    position: relative;
+    display: inline-block;
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    color: #1f5eff;
+    background-color: currentColor;
+  }
+  .tech-pulse::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background-color: currentColor;
+    opacity: 0.45;
+    animation: tech-pulse 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+
+  .safe-bottom {
+    padding-bottom: calc(var(--safe-bottom) + 12px);
+  }
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* 登录注册页：云慢慢飘，小组件轻轻浮 */
+@keyframes auth-drift {
+  from { transform: translate3d(-3vw, 0, 0); }
+  to { transform: translate3d(3vw, -1vh, 0); }
+}
+@keyframes auth-float {
+  from { transform: translate3d(0, -5px, 0); }
+  to { transform: translate3d(0, 6px, 0); }
+}
+
+/* 科技元素的三种动效：流光转圈、扫光、涟漪 */
+@property --tech-beam-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+@property --tech-beam-dim {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0.16;
+}
+@keyframes tech-beam-spin {
+  to { --tech-beam-angle: 360deg; }
+}
+@keyframes tech-scan {
+  to { transform: translateX(100%); }
+}
+@keyframes tech-pulse {
+  0% { transform: scale(1); opacity: 0.45; }
+  80%, 100% { transform: scale(2.8); opacity: 0; }
+}
+
+/* 手机上去掉光晕（网格保留）。光晕是纯装饰，这里不许被工具类盖回来 */
+@media (max-width: 767.98px) {
+  .tech-glow {
+    display: none !important;
+  }
+}
+
+/*
+ * React Flow 13（@xyflow/react/dist/style.css，由画布组件自己引入）的样式全部包在 @layer xyflow 里。
+ * Tailwind 3 的 preflight 不在任何层里，而没分层的规则永远压过分层的，所以 preflight 的
+ * `button { padding: 0; background-color: transparent; color: inherit }`、`* { border-width: 0 }`、`a { color: inherit }`
+ * 会把缩放按钮的底色和内边距、连接点和选框的描边、署名链接的颜色都抹掉。这里照它的原值补回来。
+ * 没补的：节点缩放手柄（resize-control），这一轮用不到。
+ */
+.react-flow__controls-button {
+  padding: 4px;
+  background: var(--xy-controls-button-background-color, var(--xy-controls-button-background-color-default));
+  border-bottom: 1px solid var(--xy-controls-button-border-color-props, var(--xy-controls-button-border-color, var(--xy-controls-button-border-color-default)));
+  color: var(--xy-controls-button-color-props, var(--xy-controls-button-color, var(--xy-controls-button-color-default)));
+}
+.react-flow__controls-button:hover {
+  background: var(--xy-controls-button-background-color-hover-props, var(--xy-controls-button-background-color-hover, var(--xy-controls-button-background-color-hover-default)));
+  color: var(--xy-controls-button-color-hover-props, var(--xy-controls-button-color-hover, var(--xy-controls-button-color-hover-default)));
+}
+.react-flow__controls-button:last-child {
+  border-bottom: none;
+}
+.react-flow__controls.horizontal .react-flow__controls-button {
+  border-bottom: none;
+  border-right: 1px solid var(--xy-controls-button-border-color-props, var(--xy-controls-button-border-color, var(--xy-controls-button-border-color-default)));
+}
+.react-flow__controls.horizontal .react-flow__controls-button:last-child {
+  border-right: none;
+}
+.react-flow__handle {
+  border: 1px solid var(--xy-handle-border-color, var(--xy-handle-border-color-default));
+}
+.react-flow__node-input,
+.react-flow__node-default,
+.react-flow__node-output,
+.react-flow__node-group {
+  border: var(--xy-node-border, var(--xy-node-border-default));
+}
+.react-flow__nodesselection-rect,
+.react-flow__selection {
+  border: var(--xy-selection-border, var(--xy-selection-border-default));
+}
+.react-flow__attribution a {
+  color: #999;
+  text-decoration: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  /* 科技元素全部静止：流光退回一圈静态的蓝色细描边，扫光停在中间，涟漪只剩圆点 */
+  .tech-beam.is-live::after {
+    animation: none !important;
+  }
+  @supports ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
+    .tech-beam.is-live::after {
+      padding: 1px;
+      background: rgb(31 94 255 / 0.55);
+    }
+  }
+  .tech-scan::after {
+    animation: none !important;
+    transform: none;
+  }
+  .tech-pulse::after {
+    animation: none !important;
+    opacity: 0;
+  }
+}

@@ -1,0 +1,10 @@
+/** 引入即注册全部演示接口 */
+import './account'
+import './assistant'
+import './automation'
+import './content'
+import './devices'
+import './engage'
+import './generations'
+import './studio'
+import './threads'

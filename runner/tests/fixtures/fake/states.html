@@ -1,0 +1,59 @@
+<!doctype html>
+<!--
+  测试夹具：按假设写的静态页面，不是从任何真实平台保存下来的。
+  用它验证的是流程逻辑（候选链回退、等待状态、失败状态立刻失败），不代表选择器对真实页面有效（契约第 23.7 节）。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>夹具：候选链和等待状态</title>
+<style>
+  body { font-family: sans-serif; padding: 24px; }
+  [hidden] { display: none !important; }
+  .ghost { display: none; }
+</style>
+</head>
+<body>
+<h1>夹具页</h1>
+
+<!-- 候选链：旧类名已经不在了；有一个同名但看不见的元素；按文字和角色能找到的按钮。 -->
+<button class="submit-v2" type="button">发布</button>
+<div class="ghost" data-role="banner">看不见的横幅</div>
+<div class="banner-v2" data-role="banner">看得见的横幅</div>
+<div id="late-box"></div>
+
+<!-- 等待状态：点按钮后先显示「进行中」，过一会儿变成「完成」或「失败」。 -->
+<button id="start-ok" type="button">开始（会成功）</button>
+<button id="start-fail" type="button">开始（会失败）</button>
+<button id="start-stuck" type="button">开始（一直进行中）</button>
+<button id="start-late" type="button">稍后出现一个元素</button>
+<div id="busy" hidden>正在上传</div>
+<div id="done" hidden>上传完成</div>
+<div id="error" hidden>文件格式不支持</div>
+
+<script>
+function show(id) { document.getElementById(id).hidden = false; }
+function hide(id) { document.getElementById(id).hidden = true; }
+function reset() { hide("busy"); hide("done"); hide("error"); }
+document.getElementById("start-ok").addEventListener("click", function () {
+  reset(); show("busy");
+  setTimeout(function () { hide("busy"); show("done"); }, 700);
+});
+document.getElementById("start-fail").addEventListener("click", function () {
+  reset(); show("busy");
+  setTimeout(function () { hide("busy"); show("error"); }, 500);
+});
+document.getElementById("start-stuck").addEventListener("click", function () {
+  reset(); show("busy");
+});
+document.getElementById("start-late").addEventListener("click", function () {
+  setTimeout(function () {
+    const el = document.createElement("span");
+    el.className = "late-v2";
+    el.textContent = "晚到的元素";
+    document.getElementById("late-box").appendChild(el);
+  }, 600);
+});
+</script>
+</body>
+</html>

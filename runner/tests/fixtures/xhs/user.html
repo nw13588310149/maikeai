@@ -1,0 +1,42 @@
+<!doctype html>
+<!--
+  按假设写的，不是真实页面，校准后替换。
+  小红书网页版个人主页的假设版本：昵称、头像和「关注 / 已关注」按钮。
+  用来测流程逻辑，不代表选择器对真实页面有效（契约第 23.7 节）。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>个人主页（假设页面）</title>
+<style>
+  body { font-family: sans-serif; margin: 20px; }
+  .d-toast, #red-captcha { position: fixed; top: 10px; left: 40%; background: #333; color: #fff; padding: 8px; }
+  .login-container { position: fixed; left: 30%; top: 20%; background: #fff; border: 1px solid #333; padding: 20px; }
+</style>
+<script>window.SCENARIO = /*SCENARIO*/{};</script>
+<script src="/static/common.js"></script>
+</head>
+<body>
+<div class="user-info">
+  <div class="avatar"><img src="/static/switch.svg" width="60" height="60" alt=""></div>
+  <div class="info"><div class="user-name"></div></div>
+  <div class="follow"><button class="reds-button follow-button"></button></div>
+</div>
+<script>
+if (!S.web_login) loginModal("web");
+document.querySelector(".user-name").textContent = S.uid === "u-me" ? "测试号" : "主页主人 " + S.uid;
+const button = document.querySelector(".follow-button");
+if (S.uid === "u-me") {
+  button.remove();
+} else {
+  button.textContent = S.user_following ? "已关注" : "关注";
+  button.onclick = function () {
+    if (S.toggle === "silent") return;
+    api("/api/sns/web/v1/user/follow", {target_user_id: S.uid}).then(function (r) {
+      if (react(r, "关注")) button.textContent = "已关注";
+    });
+  };
+}
+</script>
+</body>
+</html>

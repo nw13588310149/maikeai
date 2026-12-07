@@ -1,0 +1,182 @@
+<!doctype html>
+<!--
+  按假设写的，不是真实页面，校准后替换。
+  小红书创作服务平台发布页的假设版本：「上传视频 / 上传图文」两个标签（默认视频），隐藏的文件选择框，
+  传完之后才出现标题、正文（输入 #词 弹出话题联想）、内容类型声明和发布按钮。上传和发布的结果由场景决定。
+  用来测流程逻辑（等上传、话题、AI 声明、提交界线、正向确认），不代表选择器对真实页面有效（契约第 23.7 节）。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>发布笔记 - 小红书创作服务平台（假设页面）</title>
+<style>
+  body { font-family: sans-serif; margin: 20px; }
+  .creator-tab { display: inline-block; padding: 8px 16px; cursor: pointer; }
+  .creator-tab.active { border-bottom: 2px solid #ff2442; }
+  .upload-content { margin: 12px 0; padding: 20px; border: 1px dashed #999; }
+  .img-preview-area .pr { display: inline-block; width: 60px; height: 60px; background: #eee; margin: 4px; }
+  .tiptap { min-height: 80px; border: 1px solid #999; padding: 6px; }
+  #creator-editor-topic-container .item { padding: 4px; cursor: pointer; }
+  .declaration-drop-down .d-option-content { padding: 4px; cursor: pointer; }
+  .d-toast, #red-captcha { position: fixed; top: 10px; left: 40%; background: #333; color: #fff; padding: 8px; }
+  .feature-guide { position: fixed; right: 20px; bottom: 20px; border: 1px solid #333; padding: 10px; background: #fff; }
+  [hidden] { display: none !important; }
+</style>
+<script>window.SCENARIO = /*SCENARIO*/{};</script>
+<script src="/static/common.js"></script>
+</head>
+<body>
+<div class="header"><div class="user-info"><span class="name">创作者昵称</span></div></div>
+<div class="creator-tab-list">
+  <div class="creator-tab active" data-kind="video"><span class="title">上传视频</span></div>
+  <div class="creator-tab" data-kind="image"><span class="title">上传图文</span></div>
+</div>
+<div class="upload-content">
+  <span>拖拽或点击上传</span>
+  <input class="upload-input" type="file" multiple accept=".mp4,.mov,.flv" style="display:none">
+</div>
+<div class="preview-new" hidden><div class="stage"></div></div>
+<div class="img-preview-area"></div>
+<div class="upload-status"></div>
+<div id="form" hidden>
+  <div class="title-container"><div class="d-input"><input placeholder="填写标题会有更多赞哦～"></div><div class="max_suffix" hidden></div></div>
+  <div class="edit-container"><div class="tiptap ProseMirror" contenteditable="true" role="textbox"></div><div class="length-error" hidden></div></div>
+  <div id="creator-editor-topic-container" hidden></div>
+  <div class="declare-slot"></div>
+  <div class="publish-page-publish-btn"><button class="bg-red" disabled>发布</button></div>
+</div>
+<div class="feature-guide" hidden><span>新功能</span><button class="feature-guide__btn">我知道了</button></div>
+<script>
+const input = document.querySelector(".upload-input");
+const form = document.getElementById("form");
+const titleBox = form.querySelector("input");
+const editor = form.querySelector(".tiptap");
+const topics = document.getElementById("creator-editor-topic-container");
+const publishBtn = form.querySelector(".bg-red");
+const chosen = [];
+let kind = "video";
+let uploaded = false;
+let files = 0;
+api("/api/galaxy/user/info");
+
+if (S.guide) {
+  const guide = document.querySelector(".feature-guide");
+  guide.hidden = false;
+  guide.querySelector("button").onclick = function () { guide.hidden = true; };
+}
+
+document.querySelectorAll(".creator-tab").forEach(function (tab) {
+  tab.onclick = function () {
+    document.querySelectorAll(".creator-tab").forEach(function (t) { t.classList.remove("active"); });
+    tab.classList.add("active");
+    kind = tab.dataset.kind;
+    input.accept = kind === "image" ? "image/png,image/jpeg,image/webp,.jpg" : ".mp4,.mov,.flv";
+  };
+});
+
+function refresh() { publishBtn.disabled = !(uploaded && titleBox.value.trim()); }
+titleBox.addEventListener("input", function () {
+  const over = form.querySelector(".max_suffix");
+  over.hidden = titleBox.value.length <= 20;
+  over.textContent = titleBox.value.length + "/20";
+  refresh();
+});
+
+input.addEventListener("change", function () {
+  files = input.files.length;
+  const status = document.querySelector(".upload-status");
+  if (kind === "image") {
+    const area = document.querySelector(".img-preview-area");
+    for (let i = 0; i < files; i++) {
+      setTimeout(function () {
+        if (S.upload === "error") { status.textContent = "上传失败"; return; }
+        if (S.upload === "stuck") { status.textContent = "上传中"; return; }
+        const pr = document.createElement("div");
+        pr.className = "pr";
+        area.appendChild(pr);
+        form.hidden = false;
+        if (area.children.length === files) { uploaded = true; refresh(); }
+      }, 250 * (i + 1));
+    }
+    return;
+  }
+  const preview = document.querySelector(".preview-new");
+  const stage = preview.querySelector(".stage");
+  preview.hidden = false;
+  stage.textContent = "上传中 30%";
+  form.hidden = false;
+  setTimeout(function () {
+    if (S.upload === "error") { stage.textContent = "上传失败，请重新上传"; return; }
+    if (S.upload === "stuck") return;
+    stage.textContent = "上传成功 分辨率 1080P";
+    uploaded = true;
+    refresh();
+  }, 800);
+});
+
+function caretToEnd() {
+  editor.focus();
+  const range = document.createRange();
+  range.selectNodeContents(editor);
+  range.collapse(false);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+editor.addEventListener("input", function () {
+  const m = /#([^#\s\[\]]+)$/.exec(editor.innerText);
+  topics.innerHTML = "";
+  topics.hidden = !m;
+  if (!m) return;
+  const word = m[1];
+  const names = (S.no_topic || []).indexOf(word) >= 0 ? [word + "攻略"] : [word, word + "攻略"];
+  names.forEach(function (name) {
+    const it = document.createElement("div");
+    it.className = "item";
+    it.innerHTML = '<span class="name"></span><span class="num">1.2亿浏览</span>';
+    it.querySelector(".name").textContent = "#" + name;
+    it.addEventListener("mousedown", function (e) { e.preventDefault(); });
+    it.addEventListener("click", function () {
+      const text = editor.innerText;
+      editor.textContent = text.slice(0, text.lastIndexOf("#")) + "#" + name + "[话题]# ";
+      chosen.push(name);
+      topics.hidden = true;
+      caretToEnd();
+    });
+    topics.appendChild(it);
+  });
+});
+
+if (S.declare) {
+  const slot = form.querySelector(".declare-slot");
+  slot.innerHTML = '<div class="d-select-wrapper declaration-wrapper"><div class="d-select-content">添加内容类型声明</div></div>' +
+    '<div class="declaration-drop-down" hidden><div class="d-option-content">虚构演绎，仅供娱乐</div><div class="d-option-content">笔记含AI合成内容</div></div>';
+  const label = slot.querySelector(".d-select-content");
+  const menu = slot.querySelector(".declaration-drop-down");
+  label.onclick = function () { menu.hidden = false; };
+  menu.querySelectorAll(".d-option-content").forEach(function (opt) {
+    opt.onclick = function () { label.textContent = opt.textContent; menu.hidden = true; };
+  });
+}
+
+publishBtn.onclick = function () {
+  if (S.publish === "silent") return;
+  if (S.publish === "redirect_only") { location.href = "/publish/success?source=redirect"; return; }
+  const label = form.querySelector(".d-select-content");
+  const body = {
+    format: kind,
+    files: files,
+    title: titleBox.value,
+    desc: editor.innerText,
+    topics: chosen.slice(),
+    ai_declared: !!label && label.textContent === "笔记含AI合成内容",
+  };
+  api("/web_api/sns/v2/note", body).then(function (r) {
+    if (!react(r, "发布")) return;
+    setTimeout(function () { location.href = "/publish/success?note=" + ((r.data.data || {}).id || ""); }, 400);
+  });
+};
+</script>
+</body>
+</html>

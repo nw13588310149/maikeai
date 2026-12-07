@@ -1,0 +1,74 @@
+<!doctype html>
+<!--
+  测试夹具：结构照 2026-12-04 在真实的抖音网页版用户主页（/user/<sec_uid>）上看到的样子搭的，只留和流程有关的部分。
+  和真实页面一致的地方：昵称在 data-e2e=user-info 的 h1 里；关注按钮是 data-e2e=user-info-follow-btn，页面上有两个
+  （一个在滚动后才出现的吸顶栏里，平时不可见）；作品列表是 data-e2e=user-post-list 里的
+  ul[data-e2e=scroll-list] > li > div > a[href=/video/<编号>]。
+  自己的主页是 /user/self。页面自己 GET 用户资料；主页带 ?posts=api 时作品由页面自己 GET /aweme/v1/web/aweme/post/，
+  否则作品随页面一起给（没有单独的响应，适配器要从卡片上读）。点关注由页面自己 POST。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>用户主页（夹具页面）</title>
+<style>
+  body { font-family: sans-serif; padding: 24px; }
+  [hidden] { display: none !important; }
+  .sticky-bar { display: none; }
+  li { list-style: none; padding: 4px 0; }
+</style>
+</head>
+<body>
+<header></header>
+<div id="missing" hidden>用户不存在</div>
+<div class="sticky-bar"><button type="button" data-e2e="user-info-follow-btn">关注</button></div>
+<div data-e2e="user-detail" id="detail" hidden>
+  <div data-e2e="user-info" id="info">
+    <div><h1 id="name"></h1></div>
+  </div>
+  <button type="button" data-e2e="user-info-follow-btn" id="follow" hidden>关注</button>
+  <button type="button">私信</button>
+  <div data-e2e="user-post-list"><ul data-e2e="scroll-list" id="posts"></ul></div>
+</div>
+<script src="/fixtures/douyin/dy.js"></script>
+<script>
+  DY.chrome();
+  var secUid = decodeURIComponent(location.pathname.split("/user/")[1] || "");
+  var viaApi = location.search.indexOf("posts=api") >= 0;
+
+  function card(aweme) {
+    var li = document.createElement("li");
+    var kind = aweme.aweme_type === 68 ? "note" : "video";
+    li.innerHTML = "<div><a target='_blank'><div><img alt=''></div><span class='author-card-user-video-like'><span></span></span><p></p></a></div>";
+    li.querySelector("a").setAttribute("href", "/" + kind + "/" + aweme.aweme_id);
+    li.querySelector("span span").textContent = String((aweme.statistics || {}).digg_count || 0);
+    li.querySelector("p").textContent = String(aweme.desc || "").split("\n")[0];
+    return li;
+  }
+
+  DY.state().then(async function (s) {
+    DY.nav(s);
+    if (s.web !== "done") { return; }
+    var self = secUid === "self";
+    var path = self ? "/aweme/v1/web/user/profile/self/" : "/aweme/v1/web/user/profile/other/?sec_user_id=" + encodeURIComponent(secUid);
+    var data = await DY.getJson(path);
+    if (!data.user) {
+      DY.show("missing");
+      return;
+    }
+    DY.show("detail");
+    DY.$("name").textContent = data.user.nickname;
+    if (!self) {
+      DY.show("follow");
+      if (data.user.follow_status) { DY.$("follow").textContent = "已关注"; }
+      var posts = await DY.getJson((viaApi ? "/aweme/v1/web/aweme/post/" : "/__posts_of/") + "?sec_user_id=" + encodeURIComponent(secUid));
+      (posts.aweme_list || []).forEach(function (aweme) { DY.$("posts").appendChild(card(aweme)); });
+    }
+  });
+  DY.$("follow").addEventListener("click", async function () {
+    var data = await DY.send("/aweme/v1/web/commit/follow/user/", { sec_user_id: secUid, type: 1 });
+    if (data && data.status_code === 0) { DY.$("follow").textContent = "已关注"; }
+  });
+</script>
+</body>
+</html>
