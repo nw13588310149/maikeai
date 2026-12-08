@@ -208,7 +208,7 @@ def handle_login(db: Session, job: Job, result: dict[str, Any]) -> None:
     account.state = consts.ACCOUNT_ACTIVE
     account.status_note = None
     account.risk_code = None
-    account.risk_at = None
+    # risk_at 不清：它是「最近一次被平台拦」的时间，重新登录以后的减量期要靠它算（契约第 32 节）
     account.session_at = utcnow()
     if account.warmup_from is None:
         account.warmup_from = utcnow()
