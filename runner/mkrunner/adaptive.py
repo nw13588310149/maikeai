@@ -170,6 +170,9 @@ _NO_SEMANTIC_KEYS = frozenset({
     "nav.login",
     "nav.avatar",
     "login.panel",
+    "login.wall",
+    "login.verify",
+    "captcha.mask",
 })
 
 

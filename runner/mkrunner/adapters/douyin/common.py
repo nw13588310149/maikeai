@@ -55,14 +55,10 @@ def failure_from(message: str, *, status: int = 0) -> AdapterError:
     return Rejected(text or "平台拒绝了这次操作")
 
 
-async def _verify_visible(ctx: AdapterContext) -> bool:
-    return await any_visible(ctx, "captcha.mask") or await any_visible(ctx, "login.verify")
-
-
 async def page_failure(ctx: AdapterContext) -> AdapterError | None:
     """页面上有没有明确的失败或拦截：验证码/短信验证、登录弹窗、频繁、受限、其他失败提示。没有返回 None。"""
-    if await _verify_visible(ctx):
-        return CaptchaRequired("出现验证码或身份验证，需要人工处理")
+    if await any_visible(ctx, "captcha.mask"):
+        return CaptchaRequired("出现验证码，需要人工处理")
     if await any_visible(ctx, "login.panel") or await any_visible(ctx, "login.wall"):
         return NeedLogin(WEB_EXPIRED if urls.on_web(ctx.page.url) else CREATOR_EXPIRED)
     found = await first_visible(ctx, "toast.rate")
@@ -84,7 +80,7 @@ async def wait_out_verify(ctx: AdapterContext, failure: AdapterError | None) -> 
     """
     if not isinstance(failure, CaptchaRequired):
         return False
-    return await ctx.wait_for_human(failure.message, lambda: _verify_visible(ctx))
+    return await ctx.wait_for_human(failure.message, lambda: any_visible(ctx, "captcha.mask"))
 
 
 async def wait_either(ctx: AdapterContext, yes_key: str, no_key: str, seconds: float) -> bool | None:
