@@ -48,6 +48,8 @@
 - 2026-12-09 按用户要求以测试的身份排查了一轮，只提问题、没改代码。清单共 20 条，存在 `.mygw/tasks/qa-list.md`（不进 git），等用户按编号确认后再改。商家端各页的地址以 `web/src/App.tsx` 的路由为准：客户页是 `/leads`，不是 `/customers`。
 - 2026-12-09 用户确认「全部修改，修改完后部署上线」。20 条改了 18 条（走查记录第六轮 Z29 到 Z46，契约第 32 到 34 节），逐条状态在 `.mygw/tasks/qa-progress.md`。没改的两条（小红书进作者主页、扫码时找不到二维码）要用户在场用真实账号复现。部署还没做：这台电脑没有配置服务器连接，项目里只有在服务器上跑的 `deploy/box_up.sh`，要用户给服务器地址和登录方式（写进他电脑上的 ssh 主机配置，不要记在这里）。
 - 2026-12-09 这几轮的改动已提交并推送到 GitHub（提交人沿用首次提交的身份，这台电脑没配 git 的姓名邮箱）。脉客助手版本号升到 0.4.3 并打好了 Windows 包：`python tools/pack_runner.py --python-embed <嵌入式 Python 3.13.5 的 zip> --wheels <依赖包目录> --server https://maikeai.cn --verify`，产物在 `var/dist/`（不进 git）。两样输入在 `.mygw/tasks/pack/`，依赖包用 `pip download -r runner/requirements.txt --only-binary=:all: --platform win_amd64 --python-version 3.13.5` 下。还没传到服务器、没在这台电脑上重装。
+- 2026-12-09 已上线。服务器是阿里云上的一台 Linux，项目在 `/opt/maike`（不是 git 仓库，文件属于 maike 用户，Python 3.12），systemd 服务是 maike-api、maike-worker、maike-media、maike-runner、maike-fakesite，Caddy 把 maikeai.cn 转到 127.0.0.1:8100，网页用的是 `web/dist`，脉客助手安装包和 `runner-latest.json` 在 `var/dist`。上线做法：本机 `npm run build` 后把 api、runner/mkrunner、web/dist 打成压缩包传上去，服务器上先备份代码和数据库到 `var/backup/`，再 rsync、重启四个服务、查健康，脚本留在 `.mygw/tasks/remote/deploy.sh`。登录用的是用户在网页终端里授权的一把专用钥匙（在用户电脑的 .ssh 目录里，叫 maikeai_deploy）。版本信息文件里 Mac 的两项要保留，Mac 包这次没重打，还是 0.4.2。
+- 2026-12-09 线上账号已按用户要求改好：引导话换成带 jinhangyun.cn 的、去掉默认附图，358 条已批准的旧回复批量改了文案并去掉图（原文备份在 `.mygw/tasks/`）。用户电脑上的脉客助手还是 0.4.2、没开：一开就会开始真发，要用户点头。
 
 ## 踩过的坑
 
