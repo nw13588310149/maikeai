@@ -17,6 +17,8 @@
  * 不要 import handlers/ 下的文件和 sim.ts、router.ts。
  */
 
+import { engageOrderNote, isEngageOrder } from '../lib/engageOrder'
+import { isTimeRangePreset } from '../lib/timeRange'
 import {
   chainOrder,
   CUSTOM_INSTRUCTION_MAX,
@@ -381,6 +383,34 @@ function applyOne(def: WorkflowDefinition, prof: Profile | null, op: Op, account
       const names = { like: '点赞', comment: '评论', follow: '关注' } as const
       s.nurture_actions = (['like', 'comment', 'follow'] as const).filter((a) => next.includes(a))
       notes.push(`养号互动改成${s.nurture_actions.map((a) => names[a]).join('、')}`)
+      return null
+    }
+    case 'engage.engage_time_range': {
+      if (typeof v !== 'string' || !isTimeRangePreset(v)) return '互动时间范围只能选列出的几种'
+      const s = getStage(def, 'engage')
+      s.engage_time_range = v
+      if (v !== 'custom') {
+        s.engage_date_from = ''
+        s.engage_date_to = ''
+      }
+      const names = { '': '不限时间', today: '今天', week: '本周', month: '本月', year: '本年', custom: '自定义时间段' } as const
+      notes.push(`互动时间范围改为：${names[v]}`)
+      return null
+    }
+    case 'engage.engage_date_from':
+    case 'engage.engage_date_to': {
+      if (typeof v !== 'string' || (v !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(v))) return '日期要写成 2026-12-01 这样'
+      const from = op.path === 'engage.engage_date_from'
+      if (from) getStage(def, 'engage').engage_date_from = v
+      else getStage(def, 'engage').engage_date_to = v
+      const what = from ? '互动开始日期' : '互动结束日期'
+      notes.push(v ? `${what}改为：${v}` : `清空了${what}`)
+      return null
+    }
+    case 'engage.engage_order': {
+      if (!isEngageOrder(v)) return '回复顺序只能选列出的几种'
+      getStage(def, 'engage').engage_order = v
+      notes.push(engageOrderNote(v))
       return null
     }
     default:

@@ -54,6 +54,7 @@ import {
   sendState,
 } from './bits'
 import { panelParams } from './tab'
+import { cleanDateInput, isTimeRangePreset, resolveDateRange, TIME_RANGE_OPTIONS, type TimeRangePreset } from '@/lib/timeRange'
 
 const STATUS_FILTERS: { value: string; label: string }[] = [
   { value: '', label: '全部' },
@@ -237,6 +238,17 @@ export default function LeadsPanel() {
     const v = params.get('province') || ''
     return PROVINCE_FILTERS.some((f) => f.value === v) ? v : ''
   })
+  // 省份、平台、意向分、互动进度收在「更多筛选」里；进页面时已经选了其中某项就默认展开
+  const moreCount = [province, platform, minScore === '' ? '' : String(minScore), nurture].filter(Boolean).length
+  const [showMore, setShowMore] = useState(moreCount > 0)
+  const [timeRange, setTimeRange] = useState<TimeRangePreset>(() => {
+    const v = params.get('time') || ''
+    if (isTimeRangePreset(v)) return v
+    if (cleanDateInput(params.get('from')) || cleanDateInput(params.get('to'))) return 'custom'
+    return ''
+  })
+  const [dateFrom, setDateFrom] = useState(() => cleanDateInput(params.get('from')))
+  const [dateTo, setDateTo] = useState(() => cleanDateInput(params.get('to')))
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<number[]>([])
   const [activeLeadId, setActiveLeadId] = useState<number | null>(null)
@@ -246,6 +258,7 @@ export default function LeadsPanel() {
   const campaignsQ = useCampaigns()
   const campaigns = campaignsQ.data ?? []
   const pipelineQ = useLeadPipeline()
+  const resolvedDates = resolveDateRange(timeRange, dateFrom, dateTo)
   const leadsQ = useLeads({
     nurture_state: nurture || undefined,
     campaign_id: campaignId,
@@ -254,6 +267,9 @@ export default function LeadsPanel() {
     min_score: minScore,
     q: q || undefined,
     province: province || undefined,
+    time_range: timeRange || undefined,
+    date_from: resolvedDates.date_from,
+    date_to: resolvedDates.date_to,
     sort,
     page,
     size,
@@ -271,15 +287,18 @@ export default function LeadsPanel() {
           sort: sort !== 'score' ? sort : null,
           nurture: nurture || null,
           province: province || null,
+          time: timeRange || null,
+          from: timeRange === 'custom' && dateFrom ? dateFrom : null,
+          to: timeRange === 'custom' && dateTo ? dateTo : null,
         }),
       { replace: true },
     )
-  }, [campaignId, platform, status, minScore, q, sort, nurture, province, setParams])
+  }, [campaignId, platform, status, minScore, q, sort, nurture, province, timeRange, dateFrom, dateTo, setParams])
 
   const items = leadsQ.data?.items ?? []
   const total = leadsQ.data?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / size))
-  const filtered = Boolean(campaignId || platform || status || minScore || q || nurture || province)
+  const filtered = Boolean(campaignId || platform || status || minScore || q || nurture || province || timeRange)
 
   const invalidateAll = [keys.leads, keys.actions, keys.reviewCount, keys.overview, keys.blacklist]
 
@@ -339,6 +358,9 @@ export default function LeadsPanel() {
     setQ('')
     setNurture('')
     setProvince('')
+    setTimeRange('')
+    setDateFrom('')
+    setDateTo('')
     setPage(1)
   }
 
@@ -474,6 +496,63 @@ export default function LeadsPanel() {
               </div>
             )}
 
+            <div className="min-w-0 flex-1 sm:w-[144px] sm:flex-none">
+              <NativeSelect
+                aria-label="按时间筛选"
+                value={timeRange}
+                onChange={(v) => {
+                  const next = isTimeRangePreset(v) ? v : ''
+                  setTimeRange(next)
+                  if (next !== 'custom') {
+                    setDateFrom('')
+                    setDateTo('')
+                  }
+                  setPage(1)
+                }}
+                options={TIME_RANGE_OPTIONS}
+              />
+            </div>
+
+            {timeRange === 'custom' && (
+              <div className="flex basis-full flex-wrap items-center gap-1.5 sm:basis-auto">
+                <input
+                  type="date"
+                  aria-label="开始日期"
+                  value={dateFrom}
+                  max={dateTo || undefined}
+                  onChange={(e) => {
+                    setDateFrom(e.target.value)
+                    setPage(1)
+                  }}
+                  className="h-9 rounded-xl border border-mist bg-white px-2.5 text-[13px] text-navy outline-none focus:border-brand"
+                />
+                <span className="text-[13px] text-navy-3">至</span>
+                <input
+                  type="date"
+                  aria-label="结束日期"
+                  value={dateTo}
+                  min={dateFrom || undefined}
+                  onChange={(e) => {
+                    setDateTo(e.target.value)
+                    setPage(1)
+                  }}
+                  className="h-9 rounded-xl border border-mist bg-white px-2.5 text-[13px] text-navy outline-none focus:border-brand"
+                />
+              </div>
+            )}
+
+            {/* 不常用的四个筛选收在「更多筛选」里：选了其中某项时默认展开，按钮上标出选了几项 */}
+            <Button
+              size="sm"
+              variant={moreCount > 0 ? 'outline' : 'ghost'}
+              aria-expanded={showMore}
+              onClick={() => setShowMore((v) => !v)}
+            >
+              {showMore ? '收起筛选' : moreCount > 0 ? `更多筛选（已选 ${moreCount} 项）` : '更多筛选'}
+            </Button>
+
+            {showMore && (
+              <>
             <div className="min-w-0 flex-1 sm:w-[132px] sm:flex-none">
               <NativeSelect
                 aria-label="按省份筛选"
@@ -531,6 +610,8 @@ export default function LeadsPanel() {
                   options={NURTURE_FILTERS}
                 />
               </div>
+            )}
+              </>
             )}
 
             <Button

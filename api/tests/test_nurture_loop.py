@@ -266,7 +266,8 @@ def test_workflow_settings_reach_the_campaign(client, db, studio):
     assert engage["comment_keywords"] == ["多少钱", "怎么买"] and engage["max_comments"] == 100
     assert engage["ai_filter"] is False and engage["scout_reply"] is False and engage["nurture_enabled"] is False
     assert engage["nurture_actions"] == ["follow"]
-    assert nurture.clean_options(None) == {"comment_keywords": [], "ai_filter": True, "nurture_enabled": False, "nurture_actions": ["like", "comment"], "reply_image_id": None}
+    unlimited = {"engage_time_range": "", "engage_date_from": "", "engage_date_to": "", "engage_order": "newest"}
+    assert nurture.clean_options(None) == {"comment_keywords": [], "ai_filter": True, "nurture_enabled": False, "nurture_actions": ["like", "comment"], "reply_image_id": None, **unlimited}
     assert nurture.match_keywords("求链接，How Much", ["how much", "多少钱"]) == ["how much"]
 
     from .studio_helpers import merchant
@@ -283,7 +284,7 @@ def test_workflow_settings_reach_the_campaign(client, db, studio):
     response = client.post("/api/v1/workflow/ops", headers=user["h"], json={"ops": ops})
     assert response.status_code == 200, response.text
     campaign = db.scalar(select(Campaign))
-    assert campaign.options == {"comment_keywords": ["多少钱", "求链接"], "ai_filter": False, "nurture_enabled": True, "nurture_actions": ["like", "follow"], "reply_image_id": None}
+    assert campaign.options == {"comment_keywords": ["多少钱", "求链接"], "ai_filter": False, "nurture_enabled": True, "nurture_actions": ["like", "follow"], "reply_image_id": None, **unlimited}
     assert campaign.max_comments == 150 and campaign.auto_draft is False
     flow = response.json()["team"]["flows"]["engager"]["nodes"]
     assert [node["id"] for node in flow] == ["scan", "filter", "score", "draft", "approval", "send", "nurture"]

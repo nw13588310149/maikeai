@@ -122,6 +122,8 @@ def current_job(db: Session, account_id: int) -> dict[str, Any] | None:
         out["verify"] = {
             "reason": progress.get("verify_reason") or "平台要求验证",
             "since": progress.get("verify_since"),
+            # 执行端会等多少秒；老版执行端不报，为 null，网页按默认 10 分钟算
+            "wait_s": progress.get("verify_wait_s"),
             "doing": consts.VERIFY_DOING.get(job.kind, "做事"),
         }
     return out

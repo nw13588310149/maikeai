@@ -324,11 +324,13 @@ def check_text(
     kind: str,
     banned_words: Sequence[str] = (),
     risk: RiskWords = RiskWords(),
+    own_links: Sequence[str] = (),
 ) -> CheckResult:
+    """own_links：商家自己写在回复引导话里的网址（用 own_links_in 取）。文本里出现这几个网址不拦，记一条 warn（kind=own_link）。"""
     text = text or ""
     hits = _Hits()
-    # block 级：产品禁用词、敏感词、联系方式；warn 级：导流词、超长
-    _scan(hits, text, banned_words, risk)
+    # block 级：产品禁用词、敏感词、联系方式；warn 级：导流词、商家自己的网址、超长
+    _scan(hits, text, banned_words, risk, own_links=own_links)
 
     # 长度上限：max_len 为 0 时用内置默认（回复和评论 80 字，私信 120 字）
     max_len = risk.max_len or _default_max_len(kind)
@@ -401,7 +403,23 @@ class _Hits:
         return CheckResult(ok=not any(hit.level == "block" for hit in self._items), hits=tuple(self._items))
 
 
-def _scan(hits: _Hits, text: str, banned_words: Sequence[str], risk: RiskWords, absolute: Sequence[str] = ()) -> None:
+def own_links_in(text: str) -> tuple[str, ...]:
+    """从商家自己写的引导话里取出网址（归一化后的写法），传给 check_text 的 own_links。
+
+    只认网址：手机号、微信号、QQ 号、邮箱写在引导话里也不放行。
+    """
+    norm, _ = _normalize_with_map(text or "")
+    return tuple(dict.fromkeys(norm[start:end] for start, end in _drop_nested(_url_spans(norm))))
+
+
+def _scan(
+    hits: _Hits,
+    text: str,
+    banned_words: Sequence[str],
+    risk: RiskWords,
+    absolute: Sequence[str] = (),
+    own_links: Sequence[str] = (),
+) -> None:
     """在一段文本里找禁用词、敏感词、导流词、联系方式，以及绝对化用语（给了 absolute 才查），命中的原文片段记进 hits。"""
     # 所有匹配都在归一化后的文本上做，命中后再按位置对照表取回原文片段
     norm, index_map = _normalize_with_map(text)
@@ -420,8 +438,13 @@ def _scan(hits: _Hits, text: str, banned_words: Sequence[str], risk: RiskWords, 
     for word in risk.diversion:
         add_span(_find_word(norm, str(word)), "diversion", "warn")
 
+    own = {str(link) for link in own_links if str(link).strip()}
     for span in _contact_spans(norm):
-        add_span(span, "contact", "block")
+        # 商家自己写在引导话里的网址：放行，但记一条提醒。平台对评论里的网址管得严，这件事要一直让人看得见
+        if own and norm[span[0] : span[1]] in own:
+            add_span(span, "own_link", "warn")
+        else:
+            add_span(span, "contact", "block")
 
     for word in absolute:
         add_span(_absolute_span(norm, str(word), blocked), "absolute", "warn")

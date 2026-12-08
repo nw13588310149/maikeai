@@ -190,6 +190,14 @@ export interface EngageStage {
   nurture_enabled?: boolean
   /** 养号做哪几样 */
   nurture_actions?: NurtureAction[]
+  /** 评论回复与养号互动的时间范围：'' 不限 / today / week / month / year / custom */
+  engage_time_range?: '' | 'today' | 'week' | 'month' | 'year' | 'custom'
+  /** 自定义互动时间段开始日期 YYYY-MM-DD */
+  engage_date_from?: string
+  /** 自定义互动时间段结束日期 YYYY-MM-DD */
+  engage_date_to?: string
+  /** 获客回复先回哪些：newest 评论越新越先回（默认）/ score 意向分越高越先回 / oldest 先找到的先回 */
+  engage_order?: 'newest' | 'score' | 'oldest'
 }
 
 export type NurtureAction = 'like' | 'comment' | 'follow'

@@ -13,7 +13,7 @@ import pytest
 
 import mkrunner.adapters.xhs.publish as publish
 from mkrunner.adapters import get_registry
-from mkrunner.adapters.base import EXPLICIT_REJECT, AdapterError, NeedLogin, Rejected
+from mkrunner.adapters.base import EXPLICIT_REJECT, AdapterError, NeedLogin, Rejected, SelectorBroken
 from mkrunner.adapters.xhs import urls
 from mkrunner.debug import run_debug
 from mkrunner.types import FileRef, PublishPost
@@ -124,6 +124,22 @@ async def test_publish_fails_before_submit(xhs, quick, files, monkeypatch):
         with pytest.raises(NeedLogin) as relogin:
             await adapter().publish(ctx, image_post(files))
         assert "创作服务平台" in relogin.value.message and not ctx.submitted
+    assert xhs.posts("publish") == []
+
+
+@pytest.mark.asyncio
+async def test_publish_stops_when_image_tab_not_opened(xhs, quick, files, monkeypatch):
+    """没切到「上传图文」时页面上只有收视频的选择框：明确报错停下，不把图片往里放。"""
+
+    async def stay(ctx, key):
+        return None
+
+    monkeypatch.setattr(publish, "_open_tab", stay)
+    monkeypatch.setattr(publish, "FILE_BOX_WAIT_S", 1.0)
+    async with xhs_ctx(seconds=120) as ctx:
+        with pytest.raises(SelectorBroken) as broken:
+            await adapter().publish(ctx, image_post(files))
+        assert "没有切到「上传图文」" in broken.value.message and not ctx.submitted
     assert xhs.posts("publish") == []
 
 

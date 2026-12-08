@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ctypes
 import logging
 import sys
@@ -21,6 +22,8 @@ log = logging.getLogger("mkrunner.browser")
 
 ONSCREEN = {"left": 40, "top": 40, "width": 1280, "height": 800}
 _OFFSCREEN = {"left": -2400, "top": -2400, "width": 1280, "height": 800}
+# 同一个号的窗口弹到前面以后，这么多秒内只要它还在屏幕上，就不再抢一次前台
+PRESENT_QUIET_S = 30.0
 _BROWSER_EXES = {"chrome.exe", "msedge.exe", "chromium.exe"}
 
 
@@ -173,8 +176,8 @@ def _pids_for_profile(profile: Path) -> set[int]:
     return found
 
 
-def _win32_place(profile: Path | None, bounds: dict) -> bool:
-    """浏览器接口移不动窗口时，按配置目录找到这个 Chrome 的窗口再挪。挪的不是别的 Chrome。"""
+def _win32_place(profile: Path | None, bounds: dict, *, move: bool = True, bring_front: bool = False) -> bool:
+    """用 Win32 接口挪动或置顶这个 Chrome 的窗口（按配置目录匹配，不动别的 Chrome）。"""
     if profile is None or not sys.platform.startswith("win"):
         return False
     pids = _pids_for_profile(profile)
@@ -187,11 +190,15 @@ def _win32_place(profile: Path | None, bounds: dict) -> bool:
     user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
     user32.SetWindowPos.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
     user32.SetWindowPos.restype = ctypes.c_bool
-    moved = 0
+    user32.BringWindowToTop.argtypes = [ctypes.c_void_p]
+    user32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+    touched = 0
+    hwnd_topmost = ctypes.c_void_p(-1)
+    hwnd_notopmost = ctypes.c_void_p(-2)
 
     @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_ssize_t)
     def visit(hwnd, _lparam):
-        nonlocal moved
+        nonlocal touched
         if not user32.IsWindowVisible(hwnd):
             return True
         if user32.GetWindowTextLengthW(hwnd) <= 0:
@@ -201,14 +208,24 @@ def _win32_place(profile: Path | None, bounds: dict) -> bool:
         if int(pid.value) not in pids:
             return True
         user32.ShowWindow(hwnd, 9)
-        user32.SetWindowPos(hwnd, None, int(bounds["left"]), int(bounds["top"]), int(bounds["width"]), int(bounds["height"]), 0x0040)
-        moved += 1
+        if move:
+            user32.SetWindowPos(hwnd, None, int(bounds["left"]), int(bounds["top"]), int(bounds["width"]), int(bounds["height"]), 0x0040)
+        if bring_front:
+            # 短暂置顶再恢复非置顶，确保能从其他应用后面弹到屏幕最前面
+            user32.SetWindowPos(hwnd, hwnd_topmost, 0, 0, 0, 0, 0x0043)
+            user32.SetWindowPos(hwnd, hwnd_notopmost, 0, 0, 0, 0, 0x0043)
+            user32.BringWindowToTop(hwnd)
+            user32.SetForegroundWindow(hwnd)
+        touched += 1
         return True
 
     user32.EnumWindows(visit, 0)
-    if moved:
-        log.info("已用系统接口把浏览器窗口放到 %s,%s", bounds["left"], bounds["top"])
-    return moved > 0
+    if touched:
+        if move:
+            log.info("已用系统接口把浏览器窗口放到 %s,%s", bounds["left"], bounds["top"])
+        elif bring_front:
+            log.info("已用系统接口把浏览器窗口弹到屏幕最前面")
+    return touched > 0
 
 
 def public_id(value: Any) -> Any:
@@ -312,8 +329,19 @@ class BrowserPool:
         self.viewing: set[str] = set()
         self.muted: set[str] = set()
         self._relaunch_tried: set[str] = set()
+        # 每个号的窗口上一次被弹到前面是什么时候（time.monotonic），用来避免前后脚反复抢前台
+        self._presented_at: dict[str, float] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._ensure_lock = asyncio.Lock()
         self.playwright = None
         self.channel = ""
+
+    def _lock(self, account_id: str) -> asyncio.Lock:
+        lock = self._locks.get(account_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[account_id] = lock
+        return lock
 
     def open_account_ids(self) -> list:
         found = []
@@ -371,9 +399,12 @@ class BrowserPool:
     async def _ensure(self) -> None:
         if self.playwright is not None:
             return
-        from patchright.async_api import async_playwright
+        async with self._ensure_lock:
+            if self.playwright is not None:
+                return
+            from patchright.async_api import async_playwright
 
-        self.playwright = await async_playwright().start()
+            self.playwright = await async_playwright().start()
 
     def _channels(self) -> list[str | None]:
         chosen = (self.settings.browser_channel or "").strip().lower()
@@ -435,7 +466,8 @@ class BrowserPool:
             context.set_default_navigation_timeout(20000)
             return context
         if last is not None:
-            raise last
+            # 原始错误是一串英文（已经逐个记进日志），给商家看的说成人话
+            raise RuntimeError("这台电脑上的 Chrome 和 Edge 都没能打开。请确认装了其中一个、没有被安全软件拦住，并且没有在它刚弹出来时把窗口关掉。") from last
         raise RuntimeError("没有可用的浏览器")
 
     async def _restore(self, context: Any, page: Any, state: dict) -> None:
@@ -483,36 +515,37 @@ class BrowserPool:
         account_id = str(account.get("id"))
         proxy = _proxy(account)
         key = _proxy_key(proxy)
-        sess = self.sessions.get(account_id)
-        if sess is not None and (not sess.alive() or sess.proxy_key != key):
-            log.info("账号 %s 的浏览器已失效，重新启动", account_id)
-            await self._close_session(account_id)
-            sess = None
-        if sess is None:
-            profile = self.settings.profiles_dir / account_name(str(account_id))
-            fresh = _fresh(profile)
-            context = await self._open_context(profile, proxy, account_id)
-            page = context.pages[0] if context.pages else await context.new_page()
-            state = account.get("storage_state")
-            if fresh and isinstance(state, dict):
-                await self._restore(context, page, state)
-            muted_now = account_id in self.muted
-            sess = Session(
-                account_id=account_id,
-                context=context,
-                page=page,
-                proxy_key=key,
-                proxy=proxy,
-                profile=profile,
-                launched_muted=muted_now,
-                page_muted=muted_now,
-            )
-            self.sessions[account_id] = sess
-            if not self.settings.headless and not self.settings.show_browser and account_id not in self.viewing:
-                await self.conceal(account_id)
-            await self._evict()
-        sess.touch()
-        return sess.page
+        async with self._lock(account_id):
+            sess = self.sessions.get(account_id)
+            if sess is not None and (not sess.alive() or sess.proxy_key != key):
+                log.info("账号 %s 的浏览器已失效，重新启动", account_id)
+                await self._close_session(account_id)
+                sess = None
+            if sess is None:
+                profile = self.settings.profiles_dir / account_name(str(account_id))
+                fresh = _fresh(profile)
+                context = await self._open_context(profile, proxy, account_id)
+                page = context.pages[0] if context.pages else await context.new_page()
+                state = account.get("storage_state")
+                if fresh and isinstance(state, dict):
+                    await self._restore(context, page, state)
+                muted_now = account_id in self.muted
+                sess = Session(
+                    account_id=account_id,
+                    context=context,
+                    page=page,
+                    proxy_key=key,
+                    proxy=proxy,
+                    profile=profile,
+                    launched_muted=muted_now,
+                    page_muted=muted_now,
+                )
+                self.sessions[account_id] = sess
+                if not self.settings.headless and not self.settings.show_browser and account_id not in self.viewing:
+                    await self.conceal(account_id)
+                await self._evict()
+            sess.touch()
+            return sess.page
 
     async def storage_state(self, account_id: Any) -> dict | None:
         sess = self.sessions.get(str(account_id))
@@ -619,8 +652,19 @@ class BrowserPool:
         await self.acquire(account)
 
     async def present(self, account_id: Any) -> None:
+        """把这个号的窗口放到屏幕上、弹到最前面。
+
+        登录、等人验证、实时查看可能前后脚各叫一次：窗口刚弹出来过、现在还在屏幕上，就不再抢一次前台，
+        免得人正在干别的活时被反复打断。窗口被收到屏幕外面以后再叫，照常弹出来。
+        """
         if self.settings.headless:
             return
+        key = str(account_id)
+        now = time.monotonic()
+        last = self._presented_at.get(key)
+        if last is not None and now - last < PRESENT_QUIET_S and await self._placement(key) == "on":
+            return
+        self._presented_at[key] = now
         await self._move(account_id, ONSCREEN)
 
     async def conceal(self, account_id: Any) -> None:
@@ -676,8 +720,8 @@ class BrowserPool:
         want_on = int(bounds["left"]) >= 0
         if want_on:
             place = await self._placement(account_id)
-            if place == "off" or (place == "unknown" and not moved):
-                _win32_place(sess.profile, bounds)
+            need_move = place == "off" or (place == "unknown" and not moved)
+            _win32_place(sess.profile, bounds, move=need_move, bring_front=True)
             try:
                 await sess.page.bring_to_front()
             except Exception:

@@ -26,8 +26,8 @@
   "user.post_item": ["[data-e2e='user-post-list'] li:has(a[href*='/video/'], a[href*='/note/'])", "[data-e2e='scroll-list'] li:has(a[href*='/video/'], a[href*='/note/'])"],
   "user.post_link": ["a[href*='/video/']", "a[href*='/note/']"],
 
-  "search.item": ["[data-e2e='scroll-list'] li", "[data-e2e='search-result-card']", "li:has(a[href*='/video/'])"],
-  "search.link": ["a[href*='/video/']", "a[href*='/note/']"],
+  "search.item": ["[id^='waterfall_item_']", "[data-e2e='scroll-list'] li", "[data-e2e='search-result-card']", "li:has(a[href*='/video/'])"],
+  "search.link": ["a[href*='/video/']", "a[href*='/note/']", "[id^='waterfall_item_']"],
   "search.empty": ["text=暂时没有找到相关结果", "text=没有找到相关"],
 
   "post.title": ["[data-e2e='detail-video-info'] h1", "[data-e2e='video-desc']", "h1"],

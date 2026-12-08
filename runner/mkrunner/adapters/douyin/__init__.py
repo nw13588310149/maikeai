@@ -318,6 +318,8 @@ class DouyinAdapter(PlatformAdapter):
             return False
         state = await wait_either(ctx, "nav.avatar", "nav.login", 10.0)
         if state is None:
+            if await any_visible(ctx, "login.wall") or await any_visible(ctx, "login.qr"):
+                return False
             await find_first(ctx, "nav.avatar", timeout=0.5)
         return bool(state)
 
@@ -352,15 +354,20 @@ class DouyinAdapter(PlatformAdapter):
         """网页版：已经登着就不用扫；否则点页头的「登录」，在弹窗里等扫码。登不上不算整个登录失败。"""
         try:
             await goto(ctx, urls.web_home(), allow_login=True)
-            state = await wait_either(ctx, "nav.avatar", "nav.login", 10.0)
-            if state:
+            if await any_visible(ctx, "nav.avatar"):
                 return True
-            if deadline - time.monotonic() <= 3:
-                return False
             if not await any_visible(ctx, "login.qr"):
-                button = await first_visible(ctx, "nav.login")
-                if button is not None:
-                    await click(ctx, button)
+                state = await wait_either(ctx, "nav.avatar", "nav.login", 10.0)
+                if state:
+                    return True
+                if deadline - time.monotonic() <= 3:
+                    return False
+                if not await any_visible(ctx, "login.qr"):
+                    button = await first_visible(ctx, "nav.login")
+                    if button is not None:
+                        await click(ctx, button)
+            elif deadline - time.monotonic() <= 3:
+                return False
 
             async def ready() -> bool:
                 return await any_visible(ctx, "nav.avatar")
@@ -405,7 +412,7 @@ class DouyinAdapter(PlatformAdapter):
             await goto(ctx, urls.self_page())
             rec = None
             try:
-                rec = await hub.wait(lambda item: parse.matches(item.get("url"), parse.API_SELF), cap(ctx, 6))
+                rec = await hub.wait(lambda item: parse.matches(item.get("url"), parse.API_SELF), cap(ctx, 3))
             except TimeoutError:
                 rec = None
             profile = parse.self_profile(rec.get("data")) if rec else None

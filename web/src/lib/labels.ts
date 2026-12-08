@@ -244,6 +244,7 @@ const HIT_KIND_LABELS: Record<string, string> = {
   sensitive: '平台敏感词',
   diversion: '站外导流提醒',
   contact: '包含联系方式',
+  own_link: '带了你自己的网址',
   length: '字数超长',
 }
 
@@ -259,6 +260,9 @@ export function hitExplanation(hit: TextCheckHit): string {
     if (hit.kind === 'contact') return `检测到疑似联系方式「${hit.word}」，直接发在评论里极易触发平台删评或封号，修改后才能通过。`
     if (hit.kind === 'banned') return `命中产品档案里设置的禁用词「${hit.word}」，修改后才能通过。`
     return `命中平台敏感词「${hit.word}」，直接发送容易被拦截，请修改后再通过。`
+  }
+  if (hit.kind === 'own_link') {
+    return `带了你写在引导话里的网址「${hit.word}」。平台对评论里的网址管得很严，带网址的评论更容易被删、被限流，严重时会限制账号；确认要带，可以照样发。`
   }
   return `包含容易触发限流的导流词「${hit.word}」，建议改得更自然；若确认无风险，可勾选确认后仍然发送。`
 }

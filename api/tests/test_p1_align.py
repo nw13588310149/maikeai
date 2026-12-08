@@ -93,7 +93,9 @@ def test_platforms_follow_switch(client, db):
     db.commit()
     assert _platform(client, "xhs")["capabilities"] == ["publish"] and _platform(client, "xhs")["enabled"] is True
     douyin = _platform(client, "douyin")
-    assert douyin["enabled"] is True and "publish" not in douyin["capabilities"] and "dm" in douyin["capabilities"]
+    assert douyin["enabled"] is True and "publish" not in douyin["capabilities"] and "reply" in douyin["capabilities"]
+    # 执行端的抖音适配器没有私信，这里就不声明，网页上显示「抖音不支持」
+    assert "dm" not in douyin["capabilities"]
     assert platforms.has_capability(db, "xhs", "publish") and not platforms.has_capability(db, "xhs", "search")
     assert platforms.platforms_with(db, "publish") == ["xhs", "fake"]
 

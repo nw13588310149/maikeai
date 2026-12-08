@@ -16,11 +16,12 @@ export function StepList({ steps, live = true, className }: { steps: StreamStep[
   if (!steps.length) return null
   return (
     <ol className={cn('space-y-1.5', className)}>
-      {steps.map((s) => {
+      {steps.map((s, index) => {
         const running = s.state === 'running' && live
         const halted = s.state === 'running' && !live
         return (
-          <li key={s.key} className="tech-mono flex items-center gap-2">
+          // 同一种步骤在一次对话里会出现不止一次（比如建了两次），光用 s.key 会重复；步骤只往后加，带上序号就稳了
+          <li key={`${s.key}-${index}`} className="tech-mono flex items-center gap-2">
             <span className="flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden>
               {s.state === 'done' ? (
                 <Check className="h-3.5 w-3.5 text-ok" strokeWidth={3} />

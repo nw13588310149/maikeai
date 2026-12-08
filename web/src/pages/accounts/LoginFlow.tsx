@@ -20,7 +20,7 @@ import { cn } from '@/lib/cn'
 import { platformName, translateErrorCode } from '@/lib/labels'
 import { keys, useAccountPolling } from '@/lib/queries'
 import { studioKeys } from '@/lib/studioQueries'
-import type { AccountDetail, LoginQr } from '@/lib/types'
+import type { Account, AccountDetail, LoginQr } from '@/lib/types'
 
 import { Callout, StepDot } from './bits'
 import { appName, IS_DEMO, loginPhase, merchantText, runnerLabel } from './shared'
@@ -74,11 +74,38 @@ export function LoginFlow({
   onSetup: (accountId: number) => void
   onClose: () => void
 }) {
-  const detailQ = useAccountPolling(accountId)
+  const detailQ = useAccountPolling(accountId, jobId)
   const qc = useQueryClient()
   const acc = detailQ.data
   const fresh = !starting && (!jobId || acc?.login?.job_id === jobId)
   const view = viewOf(acc, fresh)
+
+  // 轮询拿到最新账号状态时，直接同步到账号列表缓存，卡片和弹窗同一帧更新
+  useEffect(() => {
+    if (!acc || !fresh) return
+    qc.setQueryData<Account[]>(keys.accounts, (list) =>
+      list?.map((item) =>
+        item.id === acc.id
+          ? {
+              ...item,
+              state: acc.state,
+              nickname: acc.nickname,
+              avatar_url: acc.avatar_url,
+              status_note: acc.status_note,
+              risk_code: acc.risk_code,
+              profile_url: acc.profile_url,
+            }
+          : item,
+      ),
+    )
+  }, [acc, fresh, qc])
+
+  // 关掉扫码弹窗时再刷新一次列表，保证卡片不落伍
+  useEffect(() => {
+    return () => {
+      void qc.invalidateQueries({ queryKey: [...keys.accounts] })
+    }
+  }, [qc])
 
   // 登录有了结果，列表里的状态跟着刷新；登上了的话，启动清单和团队里「缺账号」的提示也要跟着变
   useEffect(() => {

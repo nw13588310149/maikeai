@@ -29,6 +29,8 @@
 <div class="header"><div class="user-info"><span class="name">创作者昵称</span></div></div>
 <div class="creator-tab-list">
   <div class="creator-tab active" data-kind="video"><span class="title">上传视频</span></div>
+  <!-- 真实页面上「上传图文」有好几份，最前面的一份被挪到了屏幕外面，点它没有反应（2026-12 用真实账号看到的） -->
+  <div class="creator-tab" data-ghost="1" style="position:absolute; left:-9999px; top:-9999px"><span class="title">上传图文</span></div>
   <div class="creator-tab" data-kind="image"><span class="title">上传图文</span></div>
 </div>
 <div class="upload-content">
@@ -67,6 +69,7 @@ if (S.guide) {
 
 document.querySelectorAll(".creator-tab").forEach(function (tab) {
   tab.onclick = function () {
+    if (tab.dataset.ghost) return;
     document.querySelectorAll(".creator-tab").forEach(function (t) { t.classList.remove("active"); });
     tab.classList.add("active");
     kind = tab.dataset.kind;

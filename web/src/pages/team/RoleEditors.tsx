@@ -6,8 +6,11 @@ import { useId, useState, type ReactNode } from 'react'
 import { RoleAvatar } from '@/components/studio/RoleAvatar'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/controls'
-import { Field, Input } from '@/components/ui/form'
+import { Field, Input, NativeSelect } from '@/components/ui/form'
 import { Sheet } from '@/components/ui/overlay'
+import { DEFAULT_ENGAGE_ORDER, ENGAGE_ORDER_OPTIONS, isEngageOrder, type EngageOrder } from '@/lib/engageOrder'
+import { ctaLink, ctaLinkRisk } from '@/lib/ownLink'
+import { cleanDateInput, ENGAGE_TIME_OPTIONS, isTimeRangePreset, type TimeRangePreset } from '@/lib/timeRange'
 import {
   stageOf,
   type ContentFormat,
@@ -357,6 +360,10 @@ function EngageEditor({ stage, onClose, onAdvanced }: EditorProps & { stage: Eng
     replyImageId: stage.reply_image_id ?? null,
     nurtureEnabled: stage.nurture_enabled ?? false,
     nurtureActions: stage.nurture_actions ?? (['like', 'comment'] as NurtureAction[]),
+    engageTimeRange: (isTimeRangePreset(stage.engage_time_range) ? stage.engage_time_range : '') as TimeRangePreset,
+    engageDateFrom: cleanDateInput(stage.engage_date_from),
+    engageDateTo: cleanDateInput(stage.engage_date_to),
+    engageOrder: isEngageOrder(stage.engage_order) ? stage.engage_order : DEFAULT_ENGAGE_ORDER,
   }
   const [enabled, setEnabled] = useState(stage.enabled)
   const [keywords, setKeywords] = useState(stage.keywords)
@@ -374,6 +381,10 @@ function EngageEditor({ stage, onClose, onAdvanced }: EditorProps & { stage: Eng
   const [replyImageId, setReplyImageId] = useState<number | null>(base.replyImageId)
   const [nurtureEnabled, setNurtureEnabled] = useState(base.nurtureEnabled)
   const [nurtureActions, setNurtureActions] = useState<NurtureAction[]>(base.nurtureActions)
+  const [engageTimeRange, setEngageTimeRange] = useState<TimeRangePreset>(base.engageTimeRange)
+  const [engageDateFrom, setEngageDateFrom] = useState(base.engageDateFrom)
+  const [engageDateTo, setEngageDateTo] = useState(base.engageDateTo)
+  const [engageOrder, setEngageOrder] = useState<EngageOrder>(base.engageOrder)
 
   const ordered = ACTION_OPTIONS.map((o) => o.value).filter((a) => actions.includes(a))
   const nurtureOrdered = NURTURE_OPTIONS.map((o) => o.value).filter((a) => nurtureActions.includes(a))
@@ -395,8 +406,17 @@ function EngageEditor({ stage, onClose, onAdvanced }: EditorProps & { stage: Eng
   if (replyImageId !== base.replyImageId) ops.push({ op: 'set', path: 'engage.reply_image_id', value: replyImageId })
   if (nurtureEnabled !== base.nurtureEnabled) ops.push({ op: 'set', path: 'engage.nurture_enabled', value: nurtureEnabled })
   if (!same(nurtureOrdered, base.nurtureActions)) ops.push({ op: 'set', path: 'engage.nurture_actions', value: nurtureOrdered })
+  const nextDateFrom = engageTimeRange === 'custom' ? cleanDateInput(engageDateFrom) : ''
+  const nextDateTo = engageTimeRange === 'custom' ? cleanDateInput(engageDateTo) : ''
+  if (engageTimeRange !== base.engageTimeRange) ops.push({ op: 'set', path: 'engage.engage_time_range', value: engageTimeRange })
+  if (nextDateFrom !== base.engageDateFrom) ops.push({ op: 'set', path: 'engage.engage_date_from', value: nextDateFrom })
+  if (nextDateTo !== base.engageDateTo) ops.push({ op: 'set', path: 'engage.engage_date_to', value: nextDateTo })
+  if (engageOrder !== base.engageOrder) ops.push({ op: 'set', path: 'engage.engage_order', value: engageOrder })
+  const customDateBad = engageTimeRange === 'custom' && ((!nextDateFrom && !nextDateTo) || (!!nextDateFrom && !!nextDateTo && nextDateFrom > nextDateTo))
   const ctaTooLong = replyCta.trim().length > REPLY_CTA_MAX
-  const valid = ordered.length > 0 && nurtureOrdered.length > 0 && badBenchmarks(benchmarks).length === 0 && !ctaTooLong
+  // 引导话里写了网址：检查会放行，但平台管得严，当场把风险说清楚
+  const replyLink = ctaLink(replyCta)
+  const valid = ordered.length > 0 && nurtureOrdered.length > 0 && badBenchmarks(benchmarks).length === 0 && !ctaTooLong && !customDateBad
 
   return (
     <EditorSheet
@@ -519,6 +539,11 @@ function EngageEditor({ stage, onClose, onAdvanced }: EditorProps & { stage: Eng
           <Field label="回复结尾引导话" hint={`每条回复最后都会接上这句，正文加它一共不超过 60 字。不填就用「欢迎把你的情况发来，一起看看是否合适」。`} error={ctaTooLong ? `最多 ${REPLY_CTA_MAX} 个字。` : null}>
             {(id) => <Input id={id} value={replyCta} onChange={(e) => setReplyCta(e.target.value)} placeholder="比如：注册送1天，扫图里的码就能试" maxLength={REPLY_CTA_MAX} invalid={ctaTooLong} />}
           </Field>
+          {replyLink && (
+            <p className="-mt-1 rounded-xl bg-sun-wash px-3 py-2.5 text-[13px] leading-5 text-sun-deep" role="status">
+              {ctaLinkRisk(replyLink)}
+            </p>
+          )}
           <ReplyImageControl
             label="回复默认附图"
             hint="从素材库选 1 张图（比如邀请码图），起草的每条回复都自动带上；账号是「检查通过就直接发」时也带着图直接发。"
@@ -544,6 +569,67 @@ function EngageEditor({ stage, onClose, onAdvanced }: EditorProps & { stage: Eng
           </p>
         </>
       )}
+
+      <Field
+        label="先回哪些评论"
+        hint="获客号起草和发送回复时按这个顺序挑。潜在客户多、每天能回的条数有限时，由它决定谁先收到回复。已经批准、还没发出去的回复也按新顺序排。"
+      >
+        {(id) => (
+          <NativeSelect
+            id={id}
+            aria-label="先回哪些评论"
+            value={engageOrder}
+            onChange={(v) => setEngageOrder(isEngageOrder(v) ? v : DEFAULT_ENGAGE_ORDER)}
+            options={ENGAGE_ORDER_OPTIONS}
+          />
+        )}
+      </Field>
+
+      <Field
+        label="互动时间范围"
+        hint="同时控制「获客号回复评论」和「养号点赞/评论/关注」：只互动指定时间内的评论与作品，超出时间的不自动互动。已经批准、还没发出去的回复也按这个来，时间外的先留着不发。"
+        error={customDateBad ? '请至少填一个开始或结束日期，且开始日期不能晚于结束日期。' : null}
+      >
+        {(id) => (
+          <div className="space-y-2.5">
+            <NativeSelect
+              id={id}
+              aria-label="互动时间范围"
+              value={engageTimeRange}
+              onChange={(v) => {
+                const next = isTimeRangePreset(v) ? v : ''
+                setEngageTimeRange(next)
+                if (next !== 'custom') {
+                  setEngageDateFrom('')
+                  setEngageDateTo('')
+                }
+              }}
+              options={ENGAGE_TIME_OPTIONS}
+            />
+            {engageTimeRange === 'custom' && (
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="date"
+                  aria-label="互动开始日期"
+                  value={engageDateFrom}
+                  max={engageDateTo || undefined}
+                  onChange={(e) => setEngageDateFrom(e.target.value)}
+                  className="h-9 flex-1 rounded-xl border border-mist bg-white px-2.5 text-[13px] text-navy outline-none focus:border-brand"
+                />
+                <span className="text-[13px] text-navy-3">至</span>
+                <input
+                  type="date"
+                  aria-label="互动结束日期"
+                  value={engageDateTo}
+                  min={engageDateFrom || undefined}
+                  onChange={(e) => setEngageDateTo(e.target.value)}
+                  className="h-9 flex-1 rounded-xl border border-mist bg-white px-2.5 text-[13px] text-navy outline-none focus:border-brand"
+                />
+              </div>
+            )}
+          </div>
+        )}
+      </Field>
     </EditorSheet>
   )
 }

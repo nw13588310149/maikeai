@@ -191,7 +191,13 @@ async def test_login_fallbacks(runner_env, control, site_url, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_like_favorite_follow(runner_env, control, site_url):
+async def test_like_favorite_follow(runner_env, control, site_url, monkeypatch):
+    import mkrunner.adapters.base as base_mod
+    import mkrunner.jobs as jobs_mod
+
+    # 下面有一步是「平台弹出验证码」：没人处理时要等满时限才报失败，测试里把时限调短（默认 10 分钟）
+    monkeypatch.setattr(base_mod, "VERIFY_WAIT_S", 1.0)
+    monkeypatch.setattr(jobs_mod, "VERIFY_WAIT_S", 1.0)
     login_id = login_job(control, 1)
     runner = start()
     try:

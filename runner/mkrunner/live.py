@@ -119,6 +119,8 @@ class LiveFeed:
         self.supported = True
         self._wake = asyncio.Event()
         self._shown: set[str] = set()
+        # 正在等用户处理验证（验证码/短信验证）的账号：期间绝不把窗口藏回屏幕外。
+        self._verifying: set[str] = set()
         # 商家自己把「显示」出来的窗口关掉了：这次就不再一关一开。网页上把开关关掉再打开才重新打开。
         self._closed_by_user: set[str] = set()
 
@@ -280,7 +282,7 @@ class LiveFeed:
                 self._shown.add(key)
         open_ids = {str(value) for value in self.browsers.open_account_ids()}
         for key in list(self._shown):
-            if key in show and key in open_ids:
+            if (key in show or key in self._verifying) and key in open_ids:
                 continue
             self._shown.discard(key)
             held = self.running.get(key) or {}
@@ -307,6 +309,14 @@ class LiveFeed:
 
     def mark_presented(self, account_id: Any) -> None:
         self._shown.add(str(account_id))
+
+    def mark_verifying(self, account_id: Any, active: bool) -> None:
+        key = str(account_id)
+        if active:
+            self._verifying.add(key)
+            self._shown.add(key)
+        else:
+            self._verifying.discard(key)
 
     async def _frame(self, key: str) -> None:
         """给正在被看的账号截一张压缩过的页面图传上去。只在有非登录任务在跑的时候截。"""

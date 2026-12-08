@@ -211,7 +211,8 @@ export interface AccountJob {
   kind: string
   since: string | null
   /** 执行端碰到平台验证，停在当前页面等人在浏览器窗口里处理；没有就是没在等。doing 是在做什么（搜索、读评论、回复评论…） */
-  verify?: { reason: string; since: string | null; doing?: string } | null
+  /** wait_s：脉客助手会等多少秒；老版本不报，按默认算 */
+  verify?: { reason: string; since: string | null; doing?: string; wait_s?: number | null } | null
 }
 
 export interface Account {
@@ -235,6 +236,8 @@ export interface Account {
   limits_custom: Partial<PlatformLimits> | null
   caps_today: AccountCaps
   used_today: AccountCaps
+  /** 刚被平台拦过的减量期到什么时候（契约第 32 节）；不在减量期为 null，老后端没有这个字段 */
+  risk_cooldown_until?: string | null
   next_action_at: string | null
   last_action_at: string | null
   created_at: string
@@ -484,7 +487,7 @@ export type ActionState =
 
 export interface TextCheckHit {
   word: string
-  kind: 'banned' | 'sensitive' | 'diversion' | 'contact' | 'length' | string
+  kind: 'banned' | 'sensitive' | 'diversion' | 'contact' | 'own_link' | 'length' | string
   level: 'block' | 'warn'
 }
 
@@ -520,6 +523,8 @@ export interface OutreachAction {
   target?: { title: string; author: string; url: string; reason: string | null } | null
   error_code: string | null
   error: string | null
+  /** 已批准但先留着不发的原因（契约第 31.2 节）：time_range = 它回的评论不在互动时间范围里；老后端没有这个字段 */
+  held?: 'time_range' | null
   artifact_id: number | null
   approved_at: string | null
   sent_at: string | null

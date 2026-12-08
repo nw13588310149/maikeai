@@ -108,6 +108,7 @@ def default_definition() -> dict[str, Any]:
                 "comment_keywords": [], "max_comments": 100, "ai_filter": True, "min_score": 60,
                 "scout_reply": False, "actions": ["reply"], "reply_cta": "", "reply_image_id": None,
                 "nurture_enabled": False, "nurture_actions": ["like", "comment"],
+                "engage_time_range": "", "engage_date_from": "", "engage_date_to": "", "engage_order": "newest",
                 "campaign_id": None,
             },
         ],
@@ -170,6 +171,13 @@ def normalize(definition: dict[str, Any] | None) -> dict[str, Any]:
     out["engage"]["nurture_enabled"] = out["engage"].get("nurture_enabled") is True
     nurture_actions = [item for item in _strings(out["engage"].get("nurture_actions"), 8, 3) if item in NURTURE_ACTIONS]
     out["engage"]["nurture_actions"] = nurture_actions or ["like", "comment"]
+    from ..mk.time_filter import clean_date_str, valid_time_range
+    tr = out["engage"].get("engage_time_range")
+    out["engage"]["engage_time_range"] = tr if valid_time_range(tr) else ""
+    out["engage"]["engage_date_from"] = clean_date_str(out["engage"].get("engage_date_from")) if out["engage"]["engage_time_range"] == "custom" else ""
+    out["engage"]["engage_date_to"] = clean_date_str(out["engage"].get("engage_date_to")) if out["engage"]["engage_time_range"] == "custom" else ""
+    from ..mk.engage_order import clean_engage_order
+    out["engage"]["engage_order"] = clean_engage_order(out["engage"].get("engage_order"))
     out["engage"]["campaign_id"] = out["engage"].get("campaign_id") if isinstance(out["engage"].get("campaign_id"), int) else None
     return {"version": 1, "stages": [out[item] for item in consts.STAGES], "flows": _normalize_flows(incoming.get("flows"))}
 
@@ -492,6 +500,17 @@ def _validate_op(db: Session, workspace_id: int, definition: dict[str, Any], raw
             if value is not None and not _valid_image(db, workspace_id, value):
                 return None, "默认附图要从素材库里选一张图片"
             valid = True
+        elif path == "engage.engage_time_range":
+            from ..mk.time_filter import valid_time_range
+            valid = valid_time_range(value)
+        elif path in ("engage.engage_date_from", "engage.engage_date_to"):
+            from ..mk.time_filter import valid_date_str
+            valid = valid_date_str(value)
+            if valid:
+                value = str(value or "").strip()
+        elif path == "engage.engage_order":
+            from ..mk.engage_order import valid_engage_order
+            valid = valid_engage_order(value)
         if not valid:
             return None, "这个配置值不合法"
     elif op in ("add", "remove"):
@@ -551,6 +570,16 @@ def _human_summary(op: dict[str, Any]) -> str:
         return f"回复结尾引导话改为：{value}" if value else "清空了回复结尾引导话，改用默认的"
     if path == "engage.reply_image_id":
         return "设置了回复默认附图" if value else "去掉了回复默认附图"
+    if path == "engage.engage_time_range":
+        names = {"": "不限时间", "today": "今天", "week": "本周", "month": "本月", "year": "本年", "custom": "自定义时间段"}
+        return f"互动时间范围改为：{names.get(str(value or ''), value)}"
+    if path == "engage.engage_date_from":
+        return f"互动开始日期改为：{value}" if value else "清空了互动开始日期"
+    if path == "engage.engage_date_to":
+        return f"互动结束日期改为：{value}" if value else "清空了互动结束日期"
+    if path == "engage.engage_order":
+        from ..mk.engage_order import ENGAGE_ORDER_NAMES
+        return f"回复顺序改为：{ENGAGE_ORDER_NAMES.get(str(value or ''), value)}"
     if path == "engage.benchmarks":
         names = [item.get("name") or item.get("url") for item in value or []]
         return f"对标账号改为：{'、'.join(names)}" if names else "清空了对标账号"

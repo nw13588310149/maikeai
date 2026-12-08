@@ -120,6 +120,7 @@ _OPS_GUIDE = (
     "- engage.scout_reply：获客号要不要回复评论，true / false；false 时获客号只找人\n"
     "- engage.reply_cta：获客回复结尾固定接上的引导话，最长 30 字；空字符串 = 用默认引导话\n"
     "- engage.reply_image_id：获客回复默认附图，素材库里图片的 id（整数），null = 不附图\n"
+    "- engage.engage_order：获客回复先回哪些，newest = 评论越新越先回（默认），score = 意向分越高越先回，oldest = 先找到的先回\n"
     "- engage.nurture_enabled：要不要让养号去和潜在客户互动（进主页、点赞、评论），true / false\n"
     "- engage.nurture_actions：养号进主页之后做什么，like（点赞）、comment（评论）、follow（关注）的非空子集\n"
     "- profile.brand_name / profile.industry / profile.offering / profile.audience / profile.selling_points / "

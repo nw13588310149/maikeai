@@ -63,6 +63,10 @@ SETTING_PATHS: tuple[str, ...] = (
     "engage.reply_image_id",
     "engage.nurture_enabled",
     "engage.nurture_actions",
+    "engage.engage_time_range",
+    "engage.engage_date_from",
+    "engage.engage_date_to",
+    "engage.engage_order",
 )
 _LIST_CAP = 10
 

@@ -7,6 +7,8 @@ from mkrunner.adapters.base import AdapterContext
 
 
 class _Page:
+    url = "https://www.douyin.com"
+
     def is_closed(self):
         return False
 
@@ -78,3 +80,20 @@ _real_sleep = asyncio.sleep
 
 async def _fast_sleep(seconds):
     await _real_sleep(0)
+
+
+def test_ensure_safe_allows_login_wall_when_allow_login(monkeypatch):
+    async def fake_any_visible(ctx, key):
+        return key == "login.wall"
+
+    monkeypatch.setattr(base, "any_visible", fake_any_visible)
+    ctx = _ctx(None)
+
+    asyncio.run(base.ensure_safe(ctx, allow_login=True))
+
+    try:
+        asyncio.run(base.ensure_safe(ctx, allow_login=False))
+    except base.NeedLogin:
+        pass
+    else:
+        raise AssertionError("allow_login=False 时看到 login.wall 应当抛出 NeedLogin")

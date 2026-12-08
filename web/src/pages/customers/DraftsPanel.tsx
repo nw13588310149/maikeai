@@ -59,6 +59,7 @@ function hitText(hit: TextCheckHit, text: string): string {
     if (hit.kind === 'banned') return `用了你设过的禁用词${quoted}，改掉才能发。`
     return `有平台的敏感词${quoted}，直接发容易被拦，改掉才能发。`
   }
+  if (hit.kind === 'own_link') return `带了你写在引导话里的网址${quoted}。平台对评论里的网址管得很严，带网址的评论更容易被删、被限流，严重时会限制账号。确认要带，可以照样发。`
   return `${quoted}这类说法容易被平台限流，建议换个更自然的说法。你觉得没问题，也可以照样发。`
 }
 

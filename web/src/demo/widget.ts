@@ -57,6 +57,11 @@ export function mountWidget(): void {
     color: INK,
   })
   root.id = 'mk-demo-widget'
+  // 手机宽度下浮标在页面顶上，会盖住抽屉和弹窗的标题：有弹层开着时先收起来
+  const hideUnderOverlay = document.createElement('style')
+  hideUnderOverlay.textContent =
+    '@media (max-width: 639px) { body:has([role="dialog"]) #mk-demo-widget, body:has([role="alertdialog"]) #mk-demo-widget { display: none !important } }'
+  document.head.append(hideUnderOverlay)
 
   const pill = el('button', {
     display: 'flex',

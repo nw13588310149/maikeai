@@ -52,6 +52,13 @@ SUBMIT_READY_S = 30.0
 TOPIC_WAIT_S = 4.0
 # 点发布之后最多等这么久的确认。
 PUBLISH_CONFIRM_S = 60.0
+# 发布页上同一个标签、同一种文件选择框最多看前面这么多份（2026-12 真实页面上「上传图文」有 3 份）。
+COPIES_MAX = 8
+# 文件选择框的 accept 里出现这些字样，算收图片 / 收视频。
+IMAGE_ACCEPT = ("image", ".jpg", ".jpeg", ".png", ".webp")
+VIDEO_ACCEPT = ("video", ".mp4", ".mov")
+# 切完标签后，等对应的文件选择框出现最多这么久。
+FILE_BOX_WAIT_S = 10.0
 UNCONFIRMED = "请到小红书创作服务平台的笔记管理里核对这条有没有发出去"
 
 
@@ -93,9 +100,8 @@ async def publish(ctx: AdapterContext, post: PublishPost) -> SendResult:
         await open_page(ctx, urls.publish(), "creator")
         await find_first(ctx, "nav.creator", timeout=cap(ctx, 15))
         await _dismiss_guides(ctx)
-        tab = await find_first(ctx, "publish.tab_video" if video else "publish.tab_image", timeout=cap(ctx))
-        await ctx.human.click(tab)
-        await _choose_files(ctx, "publish.files_video" if video else "publish.files_image", [ref.path for ref in media])
+        await _open_tab(ctx, "publish.tab_video" if video else "publish.tab_image")
+        await _choose_files(ctx, "publish.files_video" if video else "publish.files_image", [ref.path for ref in media], video)
         await _wait_uploaded(ctx, video, len(media))
         if video and post.cover is not None:
             await _set_cover(ctx, post.cover.path)
@@ -157,10 +163,91 @@ async def _attached(ctx: AdapterContext, key: str, timeout: float) -> Any:
         await asyncio.sleep(0.15)
 
 
-async def _choose_files(ctx: AdapterContext, key: str, paths: list[str]) -> None:
+async def _on_screen(ctx: AdapterContext, key: str) -> Any:
+    """这个键的候选里第一个落在窗口里的元素，没有返回 None。
+
+    发布页上同一个标签有好几份，排在最前面的一份被平台挪到了屏幕外面（坐标是负的）：它算「看得见」，
+    点它却没有任何反应。所以这里按位置挑，不按顺序挑。
+    """
+    for selector in ctx.selectors.candidates(key):
+        locator = ctx.page.locator(selector)
+        try:
+            count = await locator.count()
+        except Exception:
+            continue
+        for index in range(min(count, COPIES_MAX)):
+            item = locator.nth(index)
+            try:
+                box = await item.bounding_box()
+            except Exception:
+                continue
+            if box and box["width"] > 0 and box["height"] > 0 and box["x"] >= 0 and box["y"] >= 0:
+                return item
+    return None
+
+
+async def _open_tab(ctx: AdapterContext, key: str) -> None:
+    """切到「上传图文」或「上传视频」：点落在窗口里的那一份标签。
+
+    切没切过去不在这里判断，由 _file_box 按文件选择框收什么文件来确认。
+    配置的候选一个都不在窗口里时，退回 find_first（它还会试页面语义识别），找不到由它报 SelectorBroken。
+    """
+    deadline = time.monotonic() + cap(ctx, 4)
+    while True:
+        ctx.raise_if_cancelled()
+        tab = await _on_screen(ctx, key)
+        if tab is not None:
+            break
+        if page_closed(ctx.page):
+            raise BrowserCrashed("浏览器已关闭")
+        if time.monotonic() >= deadline:
+            tab = await find_first(ctx, key, timeout=cap(ctx))
+            break
+        await asyncio.sleep(0.15)
+    await ctx.human.click(tab)
+
+
+async def _file_box(ctx: AdapterContext, key: str, video: bool) -> Any:
+    """当前发布形式的文件选择框（通常是隐藏的，不要求看得见）。
+
+    图文和视频的选择框类名一样，只能看它收什么文件（accept）来分：没切到图文页时页面上只有收视频的那个，
+    把图片放进去不会有任何反应。所以对不上就接着等，等不到按「没切过去」报错，不往里放文件。没写 accept 的选择框分不出来，照常用。
+    """
+    want = VIDEO_ACCEPT if video else IMAGE_ACCEPT
+    candidates = ctx.selectors.candidates(key)
+    deadline = time.monotonic() + cap(ctx, FILE_BOX_WAIT_S)
+    while True:
+        wrong = False
+        for selector in candidates:
+            locator = ctx.page.locator(selector)
+            try:
+                count = await locator.count()
+            except Exception:
+                continue
+            for index in range(min(count, COPIES_MAX)):
+                box = locator.nth(index)
+                try:
+                    accept = (await box.get_attribute("accept") or "").lower()
+                except Exception:
+                    continue
+                if not accept or any(mark in accept for mark in want):
+                    return box
+                wrong = True
+        if page_closed(ctx.page):
+            raise BrowserCrashed("浏览器已关闭")
+        if time.monotonic() >= deadline:
+            if wrong:
+                name = "上传视频" if video else "上传图文"
+                raise SelectorBroken(key, f"没有切到「{name}」：页面上的文件选择框收的不是这种文件")
+            raise SelectorBroken(key, f"找不到元素 {key}（{' | '.join(candidates)}）")
+        ctx.raise_if_cancelled()
+        await asyncio.sleep(0.15)
+
+
+async def _choose_files(ctx: AdapterContext, key: str, paths: list[str], video: bool) -> None:
     """一次把全部文件放进页面的文件选择框，顺序就是 paths 的顺序。浏览器自己读本机文件。"""
     ctx.raise_if_cancelled()
-    box = await _attached(ctx, key, 10)
+    box = await _file_box(ctx, key, video)
     try:
         await box.set_input_files(paths)
     except Exception as exc:

@@ -1,5 +1,5 @@
 from .assistant import assistant_turn, build_brand_card, interview_opening, interview_turn, plan_topics, plan_workflow
-from .checking import check_post, check_text, default_risk_words, risk_words_for
+from .checking import check_post, check_text, default_risk_words, own_links_in, risk_words_for
 from .client import config_from_settings, test_connection
 from .content import describe_asset, revise_script, rewrite_post, write_post, write_script
 from .media_prompts import optimize_image_prompt, optimize_video_prompt
@@ -60,6 +60,7 @@ __all__ = [
     "build_brand_card",
     "check_post",
     "check_text",
+    "own_links_in",
     "config_from_settings",
     "default_risk_words",
     "describe_asset",

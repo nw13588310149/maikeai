@@ -5,7 +5,7 @@ from dataclasses import replace
 from functools import partial
 from typing import Any
 
-from .checking import check_text
+from .checking import check_text, own_links_in
 from .client import MSG_BAD_STRUCTURE, chat_json
 from .fake import fake_draft_message, fake_draft_product_profile, fake_suggest_keywords, fake_suggest_reply
 from .prompts import draft_messages, followup_messages, keywords_messages, profile_messages
@@ -102,7 +102,10 @@ def _with_tail(draft: DraftResult, tail: str, limit: int, *, platform: str, kind
     text = join_tail(draft.text, tail, limit)
     if text == draft.text:
         return draft
-    checked = check_text(text, platform=platform, kind=kind, banned_words=product.banned_words, risk=replace(risk, max_len=limit))
+    # 引导话是商家自己写的：里面的网址不当成联系方式拦下，记一条提醒（契约第 12.7 节）
+    checked = check_text(
+        text, platform=platform, kind=kind, banned_words=product.banned_words, risk=replace(risk, max_len=limit), own_links=own_links_in(tail)
+    )
     return DraftResult(text=text, check=checked, usage=draft.usage, model=draft.model)
 
 

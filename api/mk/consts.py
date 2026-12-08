@@ -22,7 +22,8 @@ CAPABILITY_PUBLISH = "publish"
 # 空元组 = 还没有适配器，GET /platforms 里 enabled=false，界面置灰显示「即将支持」。
 PLATFORM_CAPABILITIES: dict[str, tuple[str, ...]] = {
     "xhs": ("search", "user_posts", "comments", "reply", "comment", "inbox", "publish", "browse", "like", "favorite", "follow"),
-    "douyin": ("search", "user_posts", "comments", "reply", "comment", "dm", "publish", "browse", "like", "favorite", "follow"),
+    # 没有 dm：执行端的抖音适配器没有实现私信和收件箱（runner/mkrunner/adapters/douyin），这里声明了网页就会让人授权一件做不了的事
+    "douyin": ("search", "user_posts", "comments", "reply", "comment", "publish", "browse", "like", "favorite", "follow"),
     "kuaishou": (),
     "weibo": (),
     "tieba": (),

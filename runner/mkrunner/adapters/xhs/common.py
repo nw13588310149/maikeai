@@ -60,10 +60,22 @@ def error_from(code: str, message: str) -> AdapterError:
     return Rejected(message or "平台拒绝了这次操作")
 
 
+async def _captcha_active(ctx: AdapterContext) -> bool:
+    return (
+        urls.is_captcha_url(ctx.page.url)
+        or await any_visible(ctx, "captcha.mask")
+        or await any_visible(ctx, "login.verify")
+    )
+
+
 async def guard(ctx: AdapterContext, surface: str = "web") -> None:
     """拦截检查：安全验证页或验证码、被带到登录页或弹出登录框、操作频繁、账号受限。"""
     if urls.is_captcha_url(ctx.page.url):
-        raise CaptchaRequired("小红书要求安全验证，请在电脑上的浏览器窗口里人工处理")
+        if not await ctx.wait_for_human(
+            "小红书要求安全验证，请在电脑上的浏览器窗口里人工处理",
+            lambda: _captcha_active(ctx),
+        ):
+            raise CaptchaRequired("小红书要求安全验证，请在电脑上的浏览器窗口里人工处理")
     try:
         await ensure_safe(ctx)
     except NeedLogin as exc:

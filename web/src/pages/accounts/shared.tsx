@@ -30,16 +30,51 @@ const RISK_TEXT: Record<string, { label: string; guide: string }> = {
   },
   rate_limited: {
     label: '被平台限流',
-    guide: '这个账号动作太频繁，被平台限制了，已经自动停下。建议歇几个小时再点「去处理」确认状态，并在授权设置里把每天的上限调低一些。',
+    guide: '这个账号动作太频繁，被平台限制了。AI 已经自动停下，不会再用它做任何事。先歇几个小时，这期间不要反复重试；把每天的上限调低一些，歇够了再点「歇够了，确认状态」。',
   },
   account_restricted: {
     label: '被平台限制',
-    guide: '平台提示这个账号现在不能评论或发消息，已经停下。先到平台上看看通知，再点「去处理」确认状态。',
+    guide: '平台提示这个账号现在不能评论或发消息。AI 已经自动停下，不会再用它做任何事。先到平台上看看通知、按平台的要求处理，再点「确认状态」。',
   },
 }
 
 /**
- * 账号状态的人话：正常（绿）、要你动手（橙：还没登录、等你扫码、要重新登录、被平台限制）、已暂停（灰）。
+ * 被平台拦下以后给商家的处理办法。限流和受限不是扫个码就好的事：
+ *   要验证（captcha 及其他）：主按钮是「去处理」，重新扫码、验证过了就恢复；
+ *   被限流：算严重的（红色），主按钮是「调低每天上限」，确认状态放在次要位置，免得刚被限就反复去试；
+ *   被限制：算严重的（红色），先去平台看通知，按钮是「确认状态」。
+ */
+export function riskPlan(code: string | null | undefined): { serious: boolean; title: string; primary: 'login' | 'grants'; loginLabel: string } {
+  if (code === 'rate_limited') return { serious: true, title: '被平台限流，AI 已经停下', primary: 'grants', loginLabel: '歇够了，确认状态' }
+  if (code === 'account_restricted') return { serious: true, title: '被平台限制，AI 已经停下', primary: 'login', loginLabel: '确认状态' }
+  return { serious: false, title: '', primary: 'login', loginLabel: '去处理' }
+}
+
+/**
+ * 减量期的说明（契约第 32 节）：账号刚被平台拦过，到 until 之前每种动作的每天上限自动减半。
+ * until 是接口给的时间；已经过了就不说。
+ */
+export function cooldownText(until: string, now: Date = new Date()): string | null {
+  const end = new Date(until)
+  if (Number.isNaN(end.getTime()) || end.getTime() <= now.getTime()) return null
+  const day = `${end.getMonth() + 1} 月 ${end.getDate()} 日`
+  return `这个号最近被平台拦过，到 ${day}之前，每种动作的每天上限自动减半，让账号缓一缓。这期间别把上限调高。`
+}
+
+/**
+ * 现在有没有账号能让 AI 用。账号页顶上说「AI 正在干活」之前先问它：
+ *   working：至少一个账号状态正常，而且它所在的脉客助手在线（云端运行的账号不靠本机的脉客助手）；
+ *   offline：有状态正常的账号，但它们的脉客助手都不在线；
+ *   blocked：没有状态正常的账号（都要先登录、先处理，或者暂停着）。
+ */
+export function workState(accounts: Pick<Account, 'state' | 'runtime' | 'runner_online'>[]): 'working' | 'offline' | 'blocked' {
+  const ok = accounts.filter((a) => a.state === 'active')
+  if (!ok.length) return 'blocked'
+  return ok.some((a) => a.runtime === 'cloud' || a.runner_online) ? 'working' : 'offline'
+}
+
+/**
+ * 账号状态的人话：正常（绿）、要你动手（橙：还没登录、等你扫码、要重新登录、平台要验证）、被平台限流或限制（红）、已暂停（灰）。
  * 需要你动手的状态都带一句说明：发生了什么、点哪个按钮。
  */
 export function accountStatus(acc: Pick<Account, 'state' | 'risk_code' | 'status_note'>): StateMeta {
@@ -77,7 +112,8 @@ export function accountStatus(acc: Pick<Account, 'state' | 'risk_code' | 'status
       const r = acc.risk_code ? RISK_TEXT[acc.risk_code] : undefined
       return {
         label: r?.label ?? '被平台限制',
-        tone: 'warning',
+        // 被限流、被限制是出了问题（红）；只是要做一次验证是轮到你动手（橙）
+        tone: riskPlan(acc.risk_code).serious ? 'negative' : 'warning',
         guide: r?.guide ?? (note || '平台拦了一下，这个账号先停下了。点「去处理」重新扫码登录，确认没问题后会自动恢复。'),
         needsAction: true,
       }

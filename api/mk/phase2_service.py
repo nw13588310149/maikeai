@@ -13,6 +13,7 @@ from ..ai import (
     AiError,
     ProductBrief,
     check_text,
+    own_links_in,
     draft_message,
     risk_words_for,
 )
@@ -145,6 +146,23 @@ def lead_out(db: Session, lead: Lead, *, detail: bool = False) -> dict[str, Any]
     return out
 
 
+def held_reason(db: Session, action: OutreachAction, lead: Lead | None) -> str | None:
+    """已批准但先留着不发的原因。目前只有一种：time_range，它回的那条评论不在获客任务设的互动时间范围里。
+
+    判断和派发（jobs.job_mk_dispatch）用的是同一套：只管获客号回复线索评论的动作。
+    """
+    if action.state != consts.ACTION_APPROVED or lead is None or not action.campaign_id:
+        return None
+    if action.kind != consts.ACTION_KIND_REPLY or action.conversation_id is not None:
+        return None
+    from .engage_order import lead_moment
+    from .nurture import engage_window, options_of
+    from .time_filter import in_time_window
+
+    start_at, end_at = engage_window(options_of(db.get(Campaign, action.campaign_id)))
+    return None if in_time_window(lead_moment(lead), start_at, end_at) else "time_range"
+
+
 def action_out(db: Session, action: OutreachAction) -> dict[str, Any]:
     from .payloads import action_images_out
 
@@ -175,6 +193,8 @@ def action_out(db: Session, action: OutreachAction) -> dict[str, Any]:
         "target": action.target if isinstance(action.target, dict) else None,
         "error_code": action.error_code,
         "error": action.error,
+        # 已批准但先留着不发的原因（契约第 31.2 节），没有为 null
+        "held": held_reason(db, action, lead),
         "artifact_id": action.artifact_id,
         "approved_at": iso(action.approved_at),
         "sent_at": iso(action.sent_at),
@@ -352,9 +372,22 @@ def _outreach_taken(db: Session, lead: Lead, kind: str, *, replace: OutreachActi
     return bool(db.scalar(stmt.where(OutreachAction.state.in_(states)).limit(1)))
 
 
-def validate_text(text: str, *, platform: str, kind: str, banned_words: list[str] | None = None) -> dict[str, Any]:
-    check = check_text(text, platform=platform, kind=kind, banned_words=banned_words or [], risk=risk_words_for({}, platform, kind))
+def validate_text(
+    text: str, *, platform: str, kind: str, banned_words: list[str] | None = None, own_links: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    check = check_text(
+        text, platform=platform, kind=kind, banned_words=banned_words or [], risk=risk_words_for({}, platform, kind), own_links=own_links
+    )
     return {"ok": check.ok, "hits": [hit.__dict__ for hit in check.hits]}
+
+
+def reply_own_links(db: Session, action: OutreachAction) -> tuple[str, ...]:
+    """这条获客回复所属产品的引导话里，商家自己写的网址：检查时放行、只记提醒（契约第 12.7 节）。别的动作一律没有。"""
+    if action.kind != consts.ACTION_KIND_REPLY or not action.campaign_id:
+        return ()
+    campaign = db.get(Campaign, action.campaign_id)
+    product = db.get(Product, campaign.product_id) if campaign and campaign.product_id else None
+    return own_links_in(product.cta or "") if product else ()
 
 
 def active_subscription(db: Session, workspace_id: int) -> bool:

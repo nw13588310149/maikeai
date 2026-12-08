@@ -377,7 +377,11 @@ class Engage:
             href = await link.get_attribute("href") if link is not None else ""
             match = re.search(r"/(video|note)/(\d+)", str(href or ""))
             if not match:
-                continue
+                # 2026-12 的搜索结果是一墙卡片，卡片上没有链接，作品编号写在卡片自己的 id 里（waterfall_item_编号）
+                card_id = re.match(r"waterfall_item_(\d+)$", str(await card.get_attribute("id") or ""))
+                if not card_id:
+                    continue
+                match = re.match(r"(video)(\d+)", "video" + card_id.group(1))
             kind = "note" if match.group(1) == "note" else "video"
             found.append(
                 Item(

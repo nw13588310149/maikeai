@@ -16,6 +16,14 @@ import type { OutreachAction } from '@/lib/types'
 import { actionSourceText, displayDate, humanHint, humanInterventionMeta, MISSING_RECORD } from './bits'
 import { panelParams } from './tab'
 
+/** 这几种失败再发也没用，和后端 api/mk/content_routes.py 的 NO_RESEND_ERRORS 一致 */
+const NO_RESEND = ['rejected', 'target_gone', 'not_allowed']
+
+/** 没发出去、而且再发有意义的（契约第 33 节） */
+export function canResend(act: Pick<OutreachAction, 'state' | 'error_code'>): boolean {
+  return act.state === 'failed' && !NO_RESEND.includes(act.error_code ?? '')
+}
+
 const STATE_FILTERS = [
   { value: 'all', label: '全部', apiState: 'approved,queued,sending,sent,failed,uncertain,cancelled' },
   { value: 'uncertain', label: '要你核对', apiState: 'uncertain' },
@@ -66,6 +74,18 @@ export default function SentPanel() {
     { invalidate, success: '这条不发了' },
   )
 
+  // 没发出去的再发一次（契约第 33 节）：回到「等着发」，按账号的节奏重新排队。有几条没成的照实说
+  const retryMut = useMutateAction(
+    async (ids: number[]) => {
+      const r = await api.post<{ ok: number; failed: { id: number; message: string }[] }>('/actions/batch', { ids, op: 'retry' })
+      if (r.failed.length === 0) toast.success(r.ok > 1 ? `${r.ok} 条已重新排队，会按账号的节奏发` : '已重新排队，会按账号的节奏发')
+      else toast.error(r.ok > 0 ? `${r.ok} 条已重新排队，${r.failed.length} 条没成：${r.failed[0].message}` : r.failed[0].message)
+      return r
+    },
+    { invalidate },
+  )
+  const resendable = items.filter(canResend)
+
   const handleResolve = async (id: number, result: 'sent' | 'failed') => {
     try {
       await resolveMut.mutateAsync({ id, result })
@@ -94,6 +114,17 @@ export default function SentPanel() {
       {filter === 'uncertain' && items.length > 0 && (
         <Notice kind="warning" className="mb-4">
           这几条没法确定发出去没有。为了不重复打扰对方，不会自动再发。请点开原帖看一眼，再选「确认已发出」或「确认没发出」。
+        </Notice>
+      )}
+
+      {filter === 'failed' && resendable.length > 0 && (
+        <Notice kind="info" className="mb-4">
+          <span className="flex flex-wrap items-center justify-between gap-3">
+            <span>这一页有 {resendable.length} 条可以再发：当时没点到发送就停了，对方没有收到过。再发会回到「等着发」，照样按每天上限和间隔来。</span>
+            <Button size="sm" variant="outline" loading={retryMut.isPending} onClick={() => retryMut.mutate(resendable.map((a) => a.id))}>
+              这一页的都再发一次
+            </Button>
+          </span>
         </Notice>
       )}
 
@@ -169,6 +200,12 @@ export default function SentPanel() {
                     </div>
                   )}
 
+                  {act.held === 'time_range' && (
+                    <div className="mt-2.5 rounded-xl bg-ground px-3 py-2 text-[13px] leading-5 text-navy-2" role="status">
+                      先留着没发：它回的那条评论不在你设的「互动时间范围」里。在团队页的获客设置里把范围改宽，它会接着发；不想发了就点「不发了」。
+                    </div>
+                  )}
+
                   {errMsg && (
                     <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-danger-tint bg-danger-wash px-3 py-2 text-[13px] text-danger-deep">
                       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden />
@@ -194,6 +231,11 @@ export default function SentPanel() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      {canResend(act) && (
+                        <Button size="sm" variant="outline" loading={retryMut.isPending && retryMut.variables?.length === 1 && retryMut.variables[0] === act.id} onClick={() => retryMut.mutate([act.id])}>
+                          再发一次
+                        </Button>
+                      )}
                       {(act.state === 'queued' || act.state === 'approved') && (
                         <Button size="sm" variant="outline" loading={cancelMut.isPending && cancelMut.variables === act.id} onClick={() => cancelMut.mutate(act.id)}>
                           不发了

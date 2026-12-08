@@ -107,7 +107,34 @@ def caps_today(db: Session, account: PlatformAccount, now: datetime | None = Non
     return {key: warmup_cap(db, account, value, now) for key, value in base.items()}
 
 
+# 被平台拦过（验证码、限流、受限）之后的减量期：这几天里每种动作的每天上限打折，至少留 1（契约第 32 节）
+RISK_COOLDOWN_DAYS = 3
+RISK_COOLDOWN_FACTOR = 0.5
+
+
+def risk_cooldown_until(account: PlatformAccount, now: datetime | None = None) -> datetime | None:
+    """减量期到什么时候为止（UTC，不带时区）；不在减量期返回 None。从最近一次被拦的时间 risk_at 算起。"""
+    if account.risk_at is None:
+        return None
+    if now is None:
+        current = (datetime.now(CN_TZ) - timedelta(hours=8)).replace(tzinfo=None)
+    elif now.tzinfo is None:
+        current = now
+    else:
+        current = (now.astimezone(CN_TZ) - timedelta(hours=8)).replace(tzinfo=None)
+    until = account.risk_at.replace(tzinfo=None) + timedelta(days=RISK_COOLDOWN_DAYS)
+    return until if current < until else None
+
+
 def warmup_cap(db: Session, account: PlatformAccount, value: int, now: datetime | None = None) -> int:
+    """今天这种动作最多做几次：先按新号放量打折，账号刚被平台拦过的话再按减量期打折。"""
+    capped = _warmup_only(db, account, value, now)
+    if capped > 0 and risk_cooldown_until(account, now) is not None:
+        capped = max(1, math.floor(capped * RISK_COOLDOWN_FACTOR))
+    return capped
+
+
+def _warmup_only(db: Session, account: PlatformAccount, value: int, now: datetime | None = None) -> int:
     """新号放量：按账号激活了几天给每日上限打折，不低于 warmup_floor。"""
     if value <= 0:
         return 0

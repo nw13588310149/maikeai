@@ -205,6 +205,10 @@ def sync(db: Session, workspace: Any, workflow: Workflow, now: datetime | None =
             "nurture_enabled": engage.get("nurture_enabled"),
             "nurture_actions": engage.get("nurture_actions"),
             "reply_image_id": engage.get("reply_image_id"),
+            "engage_time_range": engage.get("engage_time_range"),
+            "engage_date_from": engage.get("engage_date_from"),
+            "engage_date_to": engage.get("engage_date_to"),
+            "engage_order": engage.get("engage_order"),
         }
     )
     campaign.benchmarks = benchmarks(engage.get("benchmarks"))

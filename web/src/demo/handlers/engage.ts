@@ -25,12 +25,25 @@ on('GET', '/leads', ({ query }) => {
   const minScore = query.get('min_score')
   const q = (query.get('q') || '').trim()
   const province = (query.get('province') || '').trim()
+  const dateFrom = (query.get('date_from') || '').trim()
+  const dateTo = (query.get('date_to') || '').trim()
+  const startMs = /^\d{4}-\d{2}-\d{2}$/.test(dateFrom) ? new Date(`${dateFrom}T00:00:00`).getTime() : null
+  const endMs = /^\d{4}-\d{2}-\d{2}$/.test(dateTo) ? new Date(`${dateTo}T00:00:00`).getTime() + 86_400_000 : null
   // 养号那边走到哪一步（契约第 30.2 节）：waiting = 是潜在客户、还没安排；其余按状态名，逗号隔开
   const nurture = (query.get('nurture_state') || '').split(',').filter(Boolean)
   const nurtureOk = (l: LeadRec) =>
     !nurture.length || (nurture.includes('waiting') && !l.nurture && PROSPECT_STATES.includes(l.status)) || (!!l.nurture && nurture.includes(l.nurture.state))
+  const timeOk = (l: LeadRec) => {
+    if (startMs === null && endMs === null) return true
+    const ts = Date.parse(l.content_at || l.created_at)
+    if (Number.isNaN(ts)) return false
+    if (startMs !== null && ts < startMs) return false
+    if (endMs !== null && ts >= endMs) return false
+    return true
+  }
   const items = d.leads
     .filter(nurtureOk)
+    .filter(timeOk)
     .filter((l) => !statuses || statuses.includes(l.status))
     .filter((l) => !campaign || l.campaign_id === num(campaign))
     .filter((l) => !platform || l.platform === platform)
@@ -337,6 +350,21 @@ on('POST', '/actions/batch', ({ body }) => {
       }
       a.state = 'queued'
       a.approved_at = iso()
+      delay += rand(4000, 7000)
+      a.send_at = Date.now() + delay
+      const l = d.leads.find((x) => x.id === a.lead_id)
+      if (l) l.status = 'queued'
+    } else if (op === 'retry') {
+      // 没发出去的再发一次（契约第 33 节）
+      if (a.state !== 'failed') { failed.push({ id, message: '只有没发出去的才能再发一次' }); continue }
+      if (['rejected', 'target_gone', 'not_allowed'].includes(a.error_code ?? '')) {
+        failed.push({ id, message: '这条再发也发不出去：对方的内容没了、不让回，或者平台拒绝了这段话' })
+        continue
+      }
+      a.state = 'queued'
+      a.approved_at = iso()
+      a.error_code = null
+      a.error = null
       delay += rand(4000, 7000)
       a.send_at = Date.now() + delay
       const l = d.leads.find((x) => x.id === a.lead_id)

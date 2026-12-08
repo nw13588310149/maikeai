@@ -3,6 +3,7 @@
  * 商家的急停：一句话说现在的状态，旁边是今天各动作做了多少，右边「全部暂停」。
  * 平时用次级按钮，不抢主按钮；暂停后整条换成「轮到你」的橙色语义，按钮变成「恢复」。
  * 它只管互动类操作，发布不受它管（要停发布得去团队页暂停团队），确认框里说清楚。
+ * 说「正在干活」之前先看是不是真的能干：套餐到期、脉客助手都不在线、账号都要先处理时，如实说 AI 现在做不了事（见 shared.tsx 的 workState）。
  */
 import { Pause, Play, ShieldCheck } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -14,9 +15,9 @@ import { ApiError } from '@/lib/api'
 import { ACTION_ORDER, ACTION_SHORT, ACTION_UNITS, useAutomation, useToggleAutomation, type ActionKey } from '@/lib/automation'
 import { cn } from '@/lib/cn'
 import { relative } from '@/lib/format'
-import { useWorkspace } from '@/lib/queries'
+import { useAccounts, useWorkspace } from '@/lib/queries'
 
-import { errorText } from './shared'
+import { errorText, workState } from './shared'
 
 /** 「今天：浏览 12 分钟 · 点赞 4 次」里只列做过的 */
 export function todayParts(today: Partial<Record<ActionKey, number>>): string[] {
@@ -26,6 +27,7 @@ export function todayParts(today: Partial<Record<ActionKey, number>>): string[] 
 export function AutomationBar({ className }: { className?: string }) {
   const { data, isError } = useAutomation()
   const { data: ws } = useWorkspace()
+  const { data: accounts } = useAccounts()
   const expired = !!ws?.subscription && !ws.subscription.active
   const toggle = useToggleAutomation()
   const confirm = useConfirm()
@@ -67,16 +69,28 @@ export function AutomationBar({ className }: { className?: string }) {
   const parts = todayParts(data.today)
   const todayText = parts.length ? `今天：${parts.join(' · ')}` : '今天还没有用账号做过事。'
 
-  // 套餐到期时团队是停着的，不能说「正在干活」。这时仍然可以暂停（契约第 28.1 节），恢复要先续费
-  if (expired && !data.paused) {
+  // 套餐到期时团队是停着的；脉客助手都不在线、账号都要先处理时 AI 也做不了事：都不能说「正在干活」。
+  // 这时仍然可以暂停（契约第 28.1 节），套餐到期的恢复要先续费
+  const work = accounts ? workState(accounts) : 'working'
+  const stopped = expired
+    ? { title: '套餐到期了，AI 现在不会用账号做事', note: '续费后会接着按你的授权干活。' }
+    : work === 'offline'
+      ? { title: '脉客助手不在线，AI 现在用不了账号', note: '打开那台电脑上的脉客助手，AI 会接着按你的授权干活。' }
+      : work === 'blocked'
+        ? { title: '现在没有账号能用，AI 做不了事', note: '把下面的账号处理好，AI 会接着按你的授权干活。' }
+        : null
+  if (stopped && !data.paused) {
     return (
       <section className={cn('card flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl p-4 lg:px-5', className)} aria-label="AI 互动的总开关">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-ground-2 text-navy-3" aria-hidden>
           <Pause className="h-5 w-5" />
         </span>
         <div className="min-w-0 flex-1 basis-[16em]" role="status">
-          <p className="text-[15px] font-semibold leading-6 text-navy">套餐到期了，AI 现在不会用账号做事</p>
-          <p className="num text-[13px] leading-5 text-navy-2">续费后会接着按你的授权干活。{todayText}</p>
+          <p className="text-[15px] font-semibold leading-6 text-navy">{stopped.title}</p>
+          <p className="num text-[13px] leading-5 text-navy-2">
+            {stopped.note}
+            {todayText}
+          </p>
         </div>
         <Button variant="outline" loading={toggle.isPending} icon={<Pause className="h-4 w-4" />} onClick={() => void pause()}>
           全部暂停

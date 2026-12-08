@@ -1,7 +1,9 @@
 /**
  * 一个账号的授权设置（/accounts?account={id}）：AI 能用它做什么、日常互动、最近做过什么。
  * 八个动作分三组，每个一行：名称、一句话说 AI 会做什么、开关；打开后可以改每天最多几次和方式。
- * 每次改动直接保存（PUT /accounts/{id}/grants），失败就退回原样并说明；把没开过的动作打开时先过一遍风险确认。
+ * 每次改动直接保存（PUT /accounts/{id}/grants），失败就退回原样并说明。
+ * 把没开过的动作打开时要过风险提醒，怎么提醒见 risk.ts：整段说明每个账号只弹一次，之后风险较低的不再弹窗（在那一行下面提示），
+ * 风险更高的每项再单独提醒一次。「主动互动」那一组的标题下面随时能点开整段说明再看。
  * 日常互动那一块有自己的保存按钮，见 RoutineSection.tsx。
  */
 import { useQueryClient } from '@tanstack/react-query'
@@ -13,7 +15,7 @@ import { Button, LinkButton } from '@/components/ui/button'
 import { Segmented, Stepper, Switch } from '@/components/ui/controls'
 import { Avatar, Pill } from '@/components/ui/data'
 import { Empty, Notice, Skeleton, Spinner, toast } from '@/components/ui/feedback'
-import { Drawer, useConfirm } from '@/components/ui/overlay'
+import { Drawer, Sheet, useConfirm } from '@/components/ui/overlay'
 import { api, ApiError, NOT_OPEN_TEXT } from '@/lib/api'
 import {
   ACTION_DESC,
@@ -22,7 +24,6 @@ import {
   ACTION_ORDER,
   ACTION_UNITS,
   GRANT_MODE_NAMES,
-  HIGH_RISK_ACTIONS,
   TEXT_ACTIONS,
   useAccountToday,
   useActivities,
@@ -44,8 +45,9 @@ import type { Account } from '@/lib/types'
 
 import { ActivityRow, ShotSheet } from './ActivityItem'
 import { Callout, PlatformTag } from './bits'
+import { FOCUS_RISK, inlineRiskHint, RISK_LEVEL_NAMES, RISK_LEVEL_NOTES, riskLadder, riskLevel, riskPromptFor } from './risk'
 import { RoutineSection } from './RoutineSection'
-import { ACTION_ICONS, accountName, accountStatus, errorText, IS_DEMO, sentence } from './shared'
+import { ACTION_ICONS, accountName, accountStatus, errorText, IS_DEMO, riskPlan, sentence } from './shared'
 
 export function GrantsDrawer({
   account,
@@ -88,6 +90,9 @@ function GrantsBody({ account, loginBusy, onLogin, onClose }: { account: Account
   const [overlay, setOverlay] = useState<Patch>({})
   const [saveState, setSaveState] = useState<SaveState>('idle')
   const [shot, setShot] = useState<Activity | null>(null)
+  // 这次打开抽屉期间、没弹窗就直接打开的那几项：在各自那一行下面提示一句风险
+  const [justOn, setJustOn] = useState<ActionKey[]>([])
+  const [riskInfo, setRiskInfo] = useState(false)
   // 每天上限连着点加减时，停手 600 毫秒再提交；抽屉关掉时把还没提交的补交上
   const pending = useRef<Patch>({})
   const timer = useRef<number | null>(null)
@@ -113,12 +118,26 @@ function GrantsBody({ account, loginBusy, onLogin, onClose }: { account: Account
       return next
     })
 
-  const askRisk = (action: ActionKey) =>
-    confirm.ask({
-      title: `打开「${ACTION_NAMES[action]}」之前，先看一下风险`,
-      confirmText: '我知道了，打开',
-      body: <RiskBody action={action} accountName={name} daily={grantOf(action)?.daily ?? 0} />,
-    })
+  /** 第一次打开一个动作时的风险提醒，返回要不要接着打开。不用弹窗的那几种情况直接放行（见 risk.ts） */
+  const askRisk = async (action: ActionKey): Promise<boolean> => {
+    const prompt = riskPromptFor(action, server)
+    const daily = grantOf(action)?.daily ?? 0
+    if (prompt === 'full') {
+      return confirm.ask({
+        title: `打开「${ACTION_NAMES[action]}」之前，先看一下风险`,
+        confirmText: '我知道了，打开',
+        body: <FullRisk accountName={name} grants={server} action={action} daily={daily} once />,
+      })
+    }
+    if (prompt === 'focus') {
+      return confirm.ask({
+        title: `「${ACTION_NAMES[action]}」风险更高，打开前再确认一下`,
+        confirmText: '我知道了，打开',
+        body: <FocusRisk action={action} daily={daily} />,
+      })
+    }
+    return true
+  }
 
   const commit = async (patch: Patch, riskAck = false): Promise<boolean> => {
     setSaveState('saving')
@@ -169,9 +188,13 @@ function GrantsBody({ account, loginBusy, onLogin, onClose }: { account: Account
     const g = server[action]
     if (!g) return
     const first = on && !g.granted_at
+    // 没弹窗就放行的（这个账号看过整段说明、这一项风险较低），打开后在这一行下面提示一句
+    const quiet = first && riskPromptFor(action, server) === 'inline'
     if (first && !(await askRisk(action))) return
     setOverlay((o) => ({ ...o, [action]: { ...o[action], enabled: on } }))
     const ok = await commit({ [action]: { enabled: on } }, first)
+    if (ok && quiet) setJustOn((list) => (list.includes(action) ? list : [...list, action]))
+    if (!on) setJustOn((list) => list.filter((a) => a !== action))
     if (ok && action === 'browse' && !on && account.routine?.enabled) toast('浏览关掉了，日常互动也跟着停了')
   }
 
@@ -193,7 +216,7 @@ function GrantsBody({ account, loginBusy, onLogin, onClose }: { account: Account
         body: (
           <>
             <p>改了之后，这类文字不再经过你，检查通过就用「{name}」发出去。</p>
-            <p className="mt-2">系统仍会拦下违禁词和联系方式，但 AI 偶尔会答非所问，发得太勤也可能被平台限流。新号建议先用「每条先给我看」。随时可以改回来。</p>
+            <p className="mt-2">系统仍会拦下违禁词和联系方式，但 AI 偶尔会答非所问，发得太勤也可能被平台限流。有一样不拦：你写在回复引导话里的自家网址，它会跟着每条回复自动发出去，而带网址的评论更容易被删、被限流。新号建议先用「每条先给我看」。随时可以改回来。</p>
           </>
         ),
       })
@@ -255,12 +278,16 @@ function GrantsBody({ account, loginBusy, onLogin, onClose }: { account: Account
         </div>
         {(st.needsAction || account.state === 'login_pending') && account.runner_id && (
           <Button size="sm" loading={loginBusy} disabled={!account.runner_online} onClick={() => onLogin(account.id)}>
-            {account.state === 'risk_paused' ? '去处理' : account.state === 'need_login' ? '重新登录' : '去扫码'}
+            {account.state === 'risk_paused' ? riskPlan(account.risk_code).loginLabel : account.state === 'need_login' ? '重新登录' : '去扫码'}
           </Button>
         )}
       </div>
 
-      {st.needsAction && <Callout tone="turn">{sentence(st.guide)}在那之前，下面打开的动作 AI 都做不了。</Callout>}
+      {st.needsAction && (
+        <Callout tone={account.state === 'risk_paused' && riskPlan(account.risk_code).serious ? 'danger' : 'turn'}>
+          {sentence(st.guide)}在那之前，下面打开的动作 AI 都做不了。
+        </Callout>
+      )}
       {account.state === 'paused' && <Callout>{st.guide}</Callout>}
       {expired && (
         <Notice
@@ -291,7 +318,17 @@ function GrantsBody({ account, loginBusy, onLogin, onClose }: { account: Account
                 <div key={group.key} className="card-flat px-4">
                   <div className="border-b border-mist py-3">
                     <div className="text-[14px] font-semibold leading-[22px] text-navy">{group.title}</div>
-                    <p className="text-[13px] leading-5 text-navy-3">{group.note}</p>
+                    <p className="text-[13px] leading-5 text-navy-3">
+                      {group.note}
+                      {group.key === 'engage' && (
+                        <>
+                          开得越多、上限越高，被平台限流的可能越大。
+                          <button type="button" className="whitespace-nowrap font-medium text-brand hover:text-brand-deep" onClick={() => setRiskInfo(true)}>
+                            看风险说明
+                          </button>
+                        </>
+                      )}
+                    </p>
                   </div>
                   <ul className="divide-y divide-mist">
                     {group.actions.map((action) => (
@@ -303,6 +340,7 @@ function GrantsBody({ account, loginBusy, onLogin, onClose }: { account: Account
                         used={usedOf(action)}
                         platformName={pName}
                         disabled={expired}
+                        hint={justOn.includes(action) && grantOf(action)?.enabled ? inlineRiskHint(action, grantOf(action)?.daily ?? 0) : undefined}
                         onToggle={(on) => void toggle(action, on)}
                         onDaily={(n) => setDaily(action, n)}
                         onMode={(m) => void setMode(action, m)}
@@ -369,6 +407,20 @@ function GrantsBody({ account, loginBusy, onLogin, onClose }: { account: Account
       )}
 
       {confirm.node}
+      <Sheet
+        open={riskInfo}
+        onOpenChange={setRiskInfo}
+        title="让 AI 用账号主动互动，有什么风险"
+        footer={
+          <div className="flex justify-end">
+            <Button onClick={() => setRiskInfo(false)}>知道了</Button>
+          </div>
+        }
+      >
+        <div className="text-[14px] leading-[22px] text-navy-2">
+          <FullRisk accountName={name} grants={server} />
+        </div>
+      </Sheet>
       <ShotSheet activity={shot} onClose={() => setShot(null)} />
     </div>
   )
@@ -402,6 +454,7 @@ function GrantRow({
   used,
   platformName: pName,
   disabled,
+  hint,
   onToggle,
   onDaily,
   onMode,
@@ -414,6 +467,8 @@ function GrantRow({
   used: number | undefined
   platformName: string
   disabled: boolean
+  /** 刚刚没弹窗就打开的，在这一行下面提示的那句风险 */
+  hint?: string
   onToggle: (on: boolean) => void
   onDaily: (n: number) => void
   onMode: (m: GrantMode) => void
@@ -422,7 +477,8 @@ function GrantRow({
   const Icon = ACTION_ICONS[action]
   const unit = ACTION_UNITS[action]
   const on = !!grant?.enabled
-  const high = HIGH_RISK_ACTIONS.includes(action)
+  const level = riskLevel(action)
+  const high = level === 'high'
   return (
     <li className="py-3.5">
       <div className="flex items-start gap-3">
@@ -432,7 +488,7 @@ function GrantRow({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className={cn('text-[15px] font-semibold leading-6', grant ? 'text-navy' : 'text-navy-3')}>{ACTION_NAMES[action]}</span>
-            {grant && high && <Pill>风险较高</Pill>}
+            {grant && level && <Pill>{RISK_LEVEL_NAMES[level]}</Pill>}
             {!grant && <Pill>{pName}不支持</Pill>}
           </div>
           <p className="mt-0.5 text-[13px] leading-5 text-navy-2">
@@ -446,6 +502,11 @@ function GrantRow({
 
       {on && grant && (
         <div className="mt-3 space-y-3 rounded-xl bg-ground p-3 sm:ml-12">
+          {hint && (
+            <p className="text-[13px] leading-5 text-navy" role="status">
+              {hint}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <span className="text-[13px] font-medium leading-5 text-navy">每天最多</span>
             <Stepper
@@ -499,43 +560,66 @@ function InboxToggle({ on, disabled, onChange }: { on: boolean; disabled: boolea
   )
 }
 
-/** 第一次打开一个动作时的风险说明。只说做得到的：不承诺不被限制。 */
-function RiskBody({ action, accountName: name, daily }: { action: ActionKey; accountName: string; daily: number }) {
-  const unit = ACTION_UNITS[action]
-  const what: Record<ActionKey, string> = {
-    publish: '把你确认过的内容发出去',
-    reply: '在评论区回复别人',
-    dm: '回复别人发来的私信',
-    browse: '刷内容。浏览只看不动，是这几项里风险最低的，但自动刷内容同样可能被平台注意到',
-    like: '给别人的内容点赞',
-    favorite: '收藏别人的内容',
-    follow: '关注别的账号',
-    comment: '在别人的内容下面留评论',
-  }
+/**
+ * 整段风险说明：每个账号第一次打开默认关着的动作时弹一次，之后可以从「主动互动」的标题下面随时点开再看。
+ * 只说做得到的：不承诺不被限制。action 是这次要打开的那一项（只是查看时没有）。
+ */
+function FullRisk({ accountName: name, grants, action, daily, once }: { accountName: string; grants: Grants; action?: ActionKey; daily?: number; once?: boolean }) {
+  const ladder = riskLadder(grants)
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <p>
-        打开后，AI 会用「{name}」真的去{what[action]}。平台不欢迎自动操作，做得太勤可能被限流，严重时会限制账号。
+        打开后，AI 会用「{name}」真的去操作。平台不欢迎自动操作，做得太勤可能被限流，严重时会限制甚至封禁账号。脉客星球能做的是降低风险，没办法保证不被限制。
       </p>
-      {HIGH_RISK_ACTIONS.includes(action) && (
-        <p className="flex items-start gap-2 rounded-xl bg-ground px-3 py-2.5 text-navy">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-navy-3" aria-hidden />
-          <span>关注和评论是平台管得最严的两种动作，被限制的可能比点赞、收藏高。建议先只开点赞和收藏用几天，再考虑打开这一项。</span>
-        </p>
+      {ladder.length > 0 && (
+        <div>
+          <p className="font-medium text-navy">各个动作的风险不一样：</p>
+          <ul className="mt-1.5 space-y-2">
+            {ladder.map((row) => (
+              <li key={row.level} className="flex items-start gap-2.5">
+                <Pill className="mt-px shrink-0">{RISK_LEVEL_NAMES[row.level]}</Pill>
+                <span className="min-w-0">
+                  <span className="font-medium text-navy">{row.names.join('、')}</span>：{RISK_LEVEL_NOTES[row.level]}。
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       <div>
         <p className="font-medium text-navy">脉客星球这样降低风险：</p>
         <ul className="mt-1 list-disc space-y-0.5 pl-5">
           <li>
-            每天有上限，现在是 {daily} {unit}，你可以再调低
+            每个动作每天有上限
+            {action && daily !== undefined ? `，${ACTION_NAMES[action]}现在是 ${daily} ${ACTION_UNITS[action]}` : ''}
+            ，你可以再调低
           </li>
           <li>两次之间的间隔是随机的，不会一口气连着做</li>
-          <li>只在你设的时段里做</li>
-          <li>新号头 7 天自动减量</li>
+          <li>只在你设的时段里做，新号头 7 天自动减量</li>
+          <li>写出来的文字默认每条先给你看，你确认了才发</li>
+          <li>一旦发现平台有限制的迹象，这个账号会自动停下来，并且告诉你</li>
         </ul>
       </div>
-      {TEXT_ACTIONS.includes(action) && <p>写出来的每一条默认先给你看，你确认了才发。</p>}
-      <p>一旦发现平台有限制的迹象，这个账号会自动停下来，并且告诉你。</p>
+      {once && (
+        <p className="flex items-start gap-2 rounded-xl bg-ground px-3 py-2.5 text-[13px] leading-5 text-navy-2">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-navy-3" aria-hidden />
+          <span>这段说明每个账号只弹一次。之后再打开风险较低的动作不再弹窗，只在那一行下面提示；风险更高的动作第一次打开时还会单独提醒。想再看，点「主动互动」下面的「看风险说明」。</span>
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** 看过整段说明以后，第一次打开风险更高的那几项时的短提醒：只说这一项特别要注意的 */
+function FocusRisk({ action, daily }: { action: ActionKey; daily: number }) {
+  return (
+    <div className="space-y-2.5">
+      <p>{FOCUS_RISK[action] ?? '平台不欢迎自动操作，做得太勤可能被限流，严重时会限制账号。'}</p>
+      <p>
+        现在每天最多 {daily} {ACTION_UNITS[action]}，你可以再调低。
+        {TEXT_ACTIONS.includes(action) ? '写出来的每一条默认先给你看，你确认了才发。' : ''}
+        一旦发现平台有限制的迹象，这个账号会自动停下来，并且告诉你。
+      </p>
     </div>
   )
 }

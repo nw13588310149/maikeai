@@ -19,6 +19,7 @@ from ..workspaces.deps import current_workspace
 from ..workspaces.service import require_active
 from . import consts, nurture
 from .places import location_needles
+from .time_filter import resolve_time_window
 from .browse import regenerate_browse_comment
 from .grants import sync_action_activity
 from .models import BlacklistEntry, Campaign, Lead, OutreachAction, PlatformAccount, Product, Runner, UsageCounter
@@ -34,6 +35,7 @@ from .phase2_service import (
     llm_config,
     product_brief,
     product_out,
+    reply_own_links,
     validate_text,
 )
 
@@ -80,6 +82,10 @@ class ActionTextIn(BaseModel):
 
     text: str | None = Field(default=None, max_length=500)
     image_ids: list[int] | None = Field(default=None, max_length=4)
+
+
+# 这几种失败再发也没用：平台拒绝了这段话、对方的内容或评论已经没了、对方关了评论或私信
+NO_RESEND_ERRORS = ("rejected", "target_gone", "not_allowed")
 
 
 class BatchIn(BaseModel):
@@ -318,6 +324,11 @@ def leads(
     status: str | None = None,
     nurture_state: str | None = None,
     province: str = "",
+    min_score: int | None = None,
+    time_range: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    sort: str = "score",
     q: str = "",
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
@@ -334,6 +345,14 @@ def leads(
         stmt = stmt.where(Lead.campaign_id == campaign_id)
     if platform:
         stmt = stmt.where(Lead.platform == platform)
+    if min_score is not None:
+        stmt = stmt.where(Lead.score.is_not(None), Lead.score >= min_score)
+    start_at, end_at = resolve_time_window(time_range, date_from, date_to)
+    lead_time = func.coalesce(Lead.content_at, Lead.created_at)
+    if start_at is not None:
+        stmt = stmt.where(lead_time >= start_at)
+    if end_at is not None:
+        stmt = stmt.where(lead_time < end_at)
     name = province.strip()
     if name:
         needles = location_needles(name)
@@ -346,7 +365,8 @@ def leads(
     if q:
         stmt = stmt.where(or_(Lead.nickname.ilike(f"%{q}%"), Lead.content.ilike(f"%{q}%")))
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-    rows = db.scalars(stmt.order_by(Lead.score.desc().nullslast(), Lead.id.desc()).offset((page - 1) * size).limit(size)).all()
+    order = (lead_time.desc(), Lead.id.desc()) if sort == "time" else (Lead.score.desc().nullslast(), Lead.id.desc())
+    rows = db.scalars(stmt.order_by(*order).offset((page - 1) * size).limit(size)).all()
     return {"total": total, "items": [lead_out(db, row) for row in rows]}
 
 
@@ -453,7 +473,9 @@ def update_action(action_id: int, body: ActionTextIn, ws: Workspace = Depends(cu
         raise AppError("文案最多 500 字", code="text_too_long", fields={"text": "最多 500 字"})
     action.text = text
     action.image_ids = image_ids
-    action.check_result = validate_text(text, platform=action.platform, kind=action.kind) if text else {"ok": True, "hits": []}
+    action.check_result = (
+        validate_text(text, platform=action.platform, kind=action.kind, own_links=reply_own_links(db, action)) if text else {"ok": True, "hits": []}
+    )
     action.edited = True
     # 原来是已通过、新文案有禁止词：退回待确认（契约第 12.9 节）
     if action.state == consts.ACTION_APPROVED and not action.check_result.get("ok", True):
@@ -508,6 +530,23 @@ def batch_actions(body: BatchIn, ws: Workspace = Depends(current_workspace), db:
                 if action.target:
                     sync_action_activity(db, action, None)
                     nurture.after_comment(db, action)
+            elif body.op == "retry":
+                # 没发出去的再发一次（契约第 33 节）：只对确实没发出去、而且再发有意义的开放；结果不确定的不在这里
+                if action.state != consts.ACTION_FAILED:
+                    raise AppError("只有没发出去的才能再发一次")
+                if action.error_code in NO_RESEND_ERRORS:
+                    raise AppError("这条再发也发不出去：对方的内容没了、不让回，或者平台拒绝了这段话")
+                hits = (action.check_result or {}).get("hits") or []
+                if any(hit.get("level") == "block" for hit in hits):
+                    raise AppError("文案含有禁止内容，请修改后再通过")
+                action.state = consts.ACTION_APPROVED
+                action.approved_at = utcnow()
+                action.job_id = None
+                action.queued_at = None
+                action.error_code = None
+                action.error = None
+                if action.lead_id:
+                    db.get(Lead, action.lead_id).status = consts.LEAD_QUEUED
             else:
                 raise AppError("不支持的操作")
             ok += 1

@@ -498,8 +498,8 @@ class JobRunner:
         from mkrunner.adapters.base import AdapterContext
 
         event = self.events.get(key) or asyncio.Event()
-        # 碰到平台验证（验证码、短信验证）时停在当前页面等人：给它一个叫人的回调，总时限多留出等人的时间。
-        # 扫码登录本来就在等人，有自己的流程，不算在内。
+        # 碰到平台验证（验证码、短信验证）时停在当前页面等人：把浏览器窗口弹到最前面，总时限多留出等人的时间。
+        # 扫码登录期间如果弹出滑块或短信验证同样暂停并置顶窗口，只是不向控制面发 verify 阶段（控制面按登录进度展示）。
         verify = kind not in NO_VERIFY_KINDS
         ctx = AdapterContext(
             account_id=account_id,
@@ -518,14 +518,14 @@ class JobRunner:
             login_url=getattr(adapter, "is_login_url", None),
             surfaces=(job.get("payload") or {}).get("surfaces") if isinstance(job.get("payload"), dict) else None,
             tracer=self.live.tracer(account_id, job.get("id"), kind) if self.live is not None else None,
-            verify_hook=self._verify_hook(job, account_id) if verify else None,
+            verify_hook=self._verify_hook(job, account_id, report_api=verify),
             ai_resolver=self._element_resolver(platform, page),
         )
         self.contexts[key] = ctx
         judge = self._judge(job, key, event, deadline) if kind == "browse" else None
         raw = await asyncio.wait_for(
             invoke(adapter, kind, ctx, job.get("payload") or {}, post=post, images=images, judge=judge),
-            timeout=left + (VERIFY_WAIT_S if verify else 0),
+            timeout=left + VERIFY_WAIT_S,
         )
         storage = None
         if kind == "login" and ctx.remote:
@@ -551,8 +551,8 @@ class JobRunner:
 
         return report
 
-    def _verify_hook(self, job: dict, account_id: Any) -> Any:
-        """任务碰到平台验证时叫人：把这个号的浏览器窗口放到屏幕最前面，告诉控制面「在等验证」（网页会弹窗提醒）。
+    def _verify_hook(self, job: dict, account_id: Any, *, report_api: bool = True) -> Any:
+        """任务碰到平台验证时叫人：把这个号的浏览器窗口放到屏幕最前面，必要时告诉控制面「在等验证」（网页会弹窗提醒）。
 
         尽力而为：窗口没摆出来、进度没报上去都只记日志，不影响等待本身。
         """
@@ -562,15 +562,20 @@ class JobRunner:
 
         async def hook(stage: str, reason: str) -> None:
             if stage == "start":
-                log.warning("任务 %s：平台要求验证，等人在浏览器窗口里处理", job_id)
+                log.warning("任务 %s：平台要求验证，已暂停 AI 并将浏览器窗口弹到屏幕最前面等人处理", job_id)
                 try:
-                    await self.browsers.present(account_id)
                     if self.live is not None:
-                        self.live.mark_presented(account_id)
+                        self.live.mark_verifying(account_id, True)
+                    await self.browsers.present(account_id)
                 except Exception as exc:
                     log.info("任务 %s 没能把浏览器窗口放到前面: %s", job_id, exc.__class__.__name__)
+            elif self.live is not None:
+                self.live.mark_verifying(account_id, False)
+            if not report_api:
+                return
             try:
-                await self.client.progress(job_id, token, stages.get(stage, stage), reason=reason)
+                wait_s = int(VERIFY_WAIT_S) if stage == "start" else None
+                await self.client.progress(job_id, token, stages.get(stage, stage), reason=reason, wait_s=wait_s)
             except (NetworkError, ApiError, LeaseLost) as exc:
                 log.info("任务 %s 的验证进度 %s 没有报上去: %s", job_id, stage, exc.__class__.__name__)
 

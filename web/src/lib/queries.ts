@@ -116,19 +116,29 @@ export function useAccounts() {
     queryKey: keys.accounts,
     enabled: !!getToken(),
     queryFn: () => api.get<Account[]>('/accounts'),
-    refetchInterval: (q) => (q.state.data?.some((a) => a.state === 'login_pending' || !!a.current_job?.verify) ? 3_000 : 15_000),
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+    refetchInterval: (q) => (q.state.data?.some((a) => a.state === 'login_pending' || !!a.current_job?.verify) ? 1_200 : 15_000),
   })
 }
 
-export function useAccountPolling(id: number | null) {
+export function useAccountPolling(id: number | null, expectedJobId?: number | null) {
   return useQuery({
     queryKey: id ? keys.account(id) : ['accounts', 'none'],
     enabled: !!id && !!getToken(),
     queryFn: () => api.get<AccountDetail>(`/accounts/${id}`),
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
     refetchInterval: (q) => {
-      const st = q.state.data?.state
-      const jobSt = q.state.data?.login?.status
-      if (st === 'login_pending' || jobSt === 'queued' || jobSt === 'leased') return 2_000
+      const data = q.state.data
+      if (expectedJobId && data?.login?.job_id !== expectedJobId) return 800
+      const st = data?.state
+      const jobSt = data?.login?.status
+      const stage = data?.login?.stage
+      if (st === 'login_pending' || jobSt === 'queued' || jobSt === 'leased') {
+        return stage === 'scanned' || stage === 'opening' ? 800 : 1_000
+      }
       return false
     },
   })
@@ -182,6 +192,10 @@ export interface LeadsQuery {
   nurture_state?: string
   /** 省份，如「浙江」；评论里写城市（杭州）也算这个省 */
   province?: string
+  /** 时间筛选预设（today / week / month / year / custom）及起止日期（YYYY-MM-DD） */
+  time_range?: string
+  date_from?: string
+  date_to?: string
 }
 
 /** 找客户到互动这一圈各有多少人。旧后端没有这个接口，取不到就不显示。 */

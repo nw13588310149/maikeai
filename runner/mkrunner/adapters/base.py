@@ -183,8 +183,8 @@ BROWSE_MARGIN_S = 20.0
 SURFACES = ("creator", "web")
 
 # 扫码登录：多久看一次页面；两次回传二维码至少隔多久；多久还找不到二维码就不带图上报。
-QR_POLL_S = 0.4
-QR_MIN_GAP_S = 1.0
+QR_POLL_S = 0.25
+QR_MIN_GAP_S = 0.5
 QR_GRACE_S = 4.0
 QR_MAX_BYTES = 512 * 1024
 
@@ -643,17 +643,20 @@ def is_login_url(url: str) -> bool:
     return path == "/login"
 
 
-async def ensure_safe(ctx: AdapterContext, *, allow_login: bool = False) -> None:
-    """导航后的拦截检查：验证码、登录墙、频繁操作提示、账号受限提示。每个键都按候选链看。
+async def _verify_needed(ctx: AdapterContext) -> bool:
+    return await any_visible(ctx, "captcha.mask") or await any_visible(ctx, "login.verify")
 
-    验证码、短信验证：有人能接手的任务停在这一页等人处理（窗口放到最前面），处理完接着做；没人接手才报失败。
+
+async def ensure_safe(ctx: AdapterContext, *, allow_login: bool = False) -> None:
+    """导航后的拦截检查：验证码/短信验证、登录墙、频繁操作提示、账号受限提示。每个键都按候选链看。
+
+    验证码、短信验证：有人能接手的任务停在这一页等人处理（窗口弹到屏幕最前面），处理完接着做；没人接手才报失败。
     """
     ctx.raise_if_cancelled()
-    if await any_visible(ctx, "captcha.mask"):
-        if not await ctx.wait_for_human("出现验证码，需要人工处理", lambda: any_visible(ctx, "captcha.mask")):
+    if await _verify_needed(ctx):
+        if not await ctx.wait_for_human("出现验证码或身份验证，请在弹出的浏览器窗口里完成", lambda: _verify_needed(ctx)):
             raise CaptchaRequired("出现验证码，需要人工处理")
-    wall = await any_visible(ctx, "login.wall")
-    if wall or (ctx.at_login(ctx.page.url) and not allow_login):
+    if not allow_login and (await any_visible(ctx, "login.wall") or ctx.at_login(ctx.page.url)):
         raise NeedLogin("登录已失效，需要重新登录")
     if await any_visible(ctx, "toast.rate"):
         raise RateLimited("操作太频繁")
@@ -838,9 +841,9 @@ async def qr_login(
         ctx.raise_if_cancelled()
         if page_closed(ctx.page):
             raise BrowserCrashed("浏览器已关闭")
-        await ensure_safe(ctx, allow_login=True)
         if await logged_in():
             return
+        await ensure_safe(ctx, allow_login=True)
         now = time.monotonic()
         if await any_visible(ctx, "login.scanned"):
             if stage != "scanned":

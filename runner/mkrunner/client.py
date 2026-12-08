@@ -183,6 +183,7 @@ class RunnerClient:
         qr_png: bytes | None = None,
         surface: str | None = None,
         reason: str | None = None,
+        wait_s: int | None = None,
     ) -> bool:
         """任务进度上报：登录的二维码进度（契约第 28.3 节），写任务的「在等验证」。返回控制面有没有收下。
 
@@ -196,6 +197,9 @@ class RunnerClient:
             body["surface"] = surface
         if reason:
             body["reason"] = str(reason)[:200]
+        if wait_s:
+            # 等人验证最多等多少秒（MK_VERIFY_WAIT）：网页的倒计时按它算，不用猜默认值
+            body["wait_s"] = int(wait_s)
         try:
             await self._request(
                 "POST",

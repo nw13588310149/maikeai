@@ -243,6 +243,8 @@ class ProgressIn(BaseModel):
     qr_png_base64: str | None = Field(default=None, max_length=QR_B64_MAX)
     surface: Literal["creator", "web"] | None = None
     reason: str | None = Field(default=None, max_length=200)
+    # 等人验证最多等多少秒：新版执行端在 stage=verify 时带上，网页按它倒计时；老版没有
+    wait_s: int | None = Field(default=None, ge=1, le=86400)
 
 
 class JudgeItem(BaseModel):
@@ -288,7 +290,7 @@ def job_progress(job_id: int, body: ProgressIn, runner: Runner = Depends(current
     if body.stage in consts.VERIFY_STAGES:
         if job.kind == consts.KIND_LOGIN:
             raise Conflict("扫码登录不走这个", code="bad_stage")
-        _verify_progress(db, job, body.stage, body.reason or "", now)
+        _verify_progress(db, job, body.stage, body.reason or "", now, body.wait_s)
         db.commit()
         return {"ok": True}
     if job.kind != consts.KIND_LOGIN:
@@ -314,13 +316,14 @@ def _doing(kind: str) -> str:
     return consts.VERIFY_DOING.get(kind, "做事")
 
 
-def _verify_progress(db: Session, job: Job, stage: str, reason: str, now) -> None:
+def _verify_progress(db: Session, job: Job, stage: str, reason: str, now, wait_s: int | None = None) -> None:
     """记下「这条在等人验证」：网页据此弹窗；第一次碰到时给商家发一条通知。租约在心跳里按等验证放宽。"""
     progress = dict(job.progress or {})
     progress["stage"] = stage
     if stage == "verify":
         progress["verify_reason"] = reason[:200] or "平台要求验证"
         progress["verify_since"] = iso(now)
+        progress["verify_wait_s"] = wait_s
         progress["verify_seen"] = True
         account = db.get(PlatformAccount, job.account_id) if job.account_id else None
         if account is not None:

@@ -46,7 +46,7 @@ CREATOR_SHARE = 0.6
 # 检查一个面有没有登录态时，最多等页面这么久。
 SURFACE_CHECK_S = 10.0
 # 录入登录结果时等页面自己要回「当前用户」最多这么久。
-ME_WAIT_S = 8.0
+ME_WAIT_S = 3.0
 # probe 时用来找笔记的搜索词（只看页面结构，不做任何操作）。
 PROBE_KEYWORD = "咖啡"
 
@@ -208,7 +208,11 @@ class XhsAdapter(PlatformAdapter):
                 raise
             ctx.log.warning("%s 这一面在时限内没有扫码", "创作服务平台" if surface == "creator" else "网页版")
             return False
-        return await (self._creator_ok(ctx) if surface == "creator" else self._web_ok(ctx))
+        if surface == "web":
+            return True
+        if await any_visible(ctx, "nav.creator"):
+            return True
+        return await self._creator_ok(ctx)
 
     async def _creator_ok(self, ctx: AdapterContext) -> bool:
         """创作面有没有登录态：打开发布页，没被带到登录页并且看得见上传区。"""
@@ -238,8 +242,18 @@ class XhsAdapter(PlatformAdapter):
             ctx.raise_if_cancelled()
             if page_closed(ctx.page):
                 raise BrowserCrashed("浏览器已关闭")
-            if urls.is_captcha_url(ctx.page.url) or await any_visible(ctx, "captcha.mask"):
-                raise CaptchaRequired("小红书要求安全验证，请在电脑上的浏览器窗口里人工处理")
+            if urls.is_captcha_url(ctx.page.url) or await any_visible(ctx, "captcha.mask") or await any_visible(ctx, "login.verify"):
+                async def _blocked() -> bool:
+                    return (
+                        urls.is_captcha_url(ctx.page.url)
+                        or await any_visible(ctx, "captcha.mask")
+                        or await any_visible(ctx, "login.verify")
+                    )
+
+                if not await ctx.wait_for_human("小红书要求安全验证，请在电脑上的浏览器窗口里人工处理", _blocked):
+                    raise CaptchaRequired("小红书要求安全验证，请在电脑上的浏览器窗口里人工处理")
+                deadline = time.monotonic() + cap(ctx, SURFACE_CHECK_S)
+                continue
             # 「我」的主页链接只有登录后才有；页面上别处的二维码图片（下载 App 之类）不能当成登录框
             if await any_visible(ctx, "nav.profile"):
                 return True
@@ -282,15 +296,17 @@ class XhsAdapter(PlatformAdapter):
         hub = ResponseHub(ctx.page)
         info: dict = {}
         try:
-            await goto(ctx, urls.home())
-            link = await find_first(ctx, "nav.profile", timeout=cap(ctx))
+            link = await first_visible(ctx, "nav.profile")
+            if link is None:
+                await goto(ctx, urls.home())
+                link = await find_first(ctx, "nav.profile", timeout=cap(ctx))
+                try:
+                    rec = await wait_api(ctx, hub, urls.API_ME, timeout=ME_WAIT_S, check=False)
+                    info.update({k: v for k, v in (parse.me(rec.get("data")) or {}).items() if v})
+                except AdapterError as exc:
+                    if exc.code != "timeout":
+                        raise
             info["uid"] = urls.uid_from(await link.get_attribute("href") or "")
-            try:
-                rec = await wait_api(ctx, hub, urls.API_ME, timeout=ME_WAIT_S, check=False)
-                info.update({k: v for k, v in (parse.me(rec.get("data")) or {}).items() if v})
-            except AdapterError as exc:
-                if exc.code != "timeout":
-                    raise
             if info.get("uid") and not info.get("nickname"):
                 await goto(ctx, urls.profile(info["uid"]))
                 name = await first_visible(ctx, "user.name")
@@ -307,6 +323,13 @@ class XhsAdapter(PlatformAdapter):
         hub = ResponseHub(ctx.page)
         info: dict = {}
         try:
+            if urls.on_creator(ctx.page.url) and not urls.is_login_url(ctx.page.url):
+                name = await first_visible(ctx, "nav.creator_name")
+                if name is not None:
+                    nickname = await quick_text(name)
+                    if nickname:
+                        info["nickname"] = nickname
+                        return info
             await goto(ctx, urls.publish())
             try:
                 rec = await wait_api(ctx, hub, urls.API_CREATOR_ME, surface="creator", timeout=ME_WAIT_S, check=False)

@@ -31,6 +31,8 @@ from .limits import active_now, is_seat_allowed
 from .models import BlacklistEntry, Campaign, Job, Lead, OutreachAction, PlatformAccount, Product, Runner
 from .payloads import user_payload
 from .queue import enqueue
+from .engage_order import clean_engage_order
+from .time_filter import clean_date_str, in_time_window, parse_date_boundary, resolve_time_window, valid_time_range
 from .utils import is_runner_online
 
 log = logging.getLogger("mk.nurture")
@@ -63,13 +65,26 @@ def clean_options(raw: Any) -> dict[str, Any]:
     wanted = raw.get("nurture_actions") if isinstance(raw.get("nurture_actions"), (list, tuple)) else ()
     actions = [action for action in consts.NURTURE_ACTIONS if action in wanted]
     image_id = raw.get("reply_image_id")
+    time_range = raw.get("engage_time_range") if valid_time_range(raw.get("engage_time_range")) else ""
     return {
         "comment_keywords": words[:KEYWORDS_MAX],
         "ai_filter": raw.get("ai_filter") is not False,
         "nurture_enabled": raw.get("nurture_enabled") is True,
         "nurture_actions": actions or list(DEFAULT_ACTIONS),
         "reply_image_id": image_id if isinstance(image_id, int) and not isinstance(image_id, bool) and image_id > 0 else None,
+        "engage_time_range": time_range,
+        "engage_date_from": clean_date_str(raw.get("engage_date_from")) if time_range == "custom" else "",
+        "engage_date_to": clean_date_str(raw.get("engage_date_to")) if time_range == "custom" else "",
+        "engage_order": clean_engage_order(raw.get("engage_order")),
     }
+
+
+def engage_window(options: dict[str, Any], now: datetime | None = None) -> tuple[datetime | None, datetime | None]:
+    """根据获客任务的互动时间设置，返回 (start_utc, end_utc) 半开区间；不限时为 (None, None)。"""
+    mode = str(options.get("engage_time_range") or "")
+    if not mode:
+        return None, None
+    return resolve_time_window(mode, options.get("engage_date_from"), options.get("engage_date_to"), now=now)
 
 
 def options_of(campaign: Campaign | None) -> dict[str, Any]:
@@ -225,17 +240,19 @@ def job_mk_nurture(db: Session, now: datetime | None = None, rng: random.Random 
             continue
         if not active_subscription(db, campaign.workspace_id) or not active_now(workspace.settings, now):
             continue
-        leads = db.scalars(
-            select(Lead)
-            .where(
-                Lead.campaign_id == campaign.id,
-                Lead.status.in_(consts.LEAD_PROSPECT_STATES),
-                Lead.nurture_state.is_(None),
-                Lead.source == "comment",
-            )
-            .order_by(Lead.id)
-            .limit(BATCH)
-        ).all()
+        start_at, end_at = engage_window(options, now)
+        lead_time = func.coalesce(Lead.content_at, Lead.created_at)
+        stmt = select(Lead).where(
+            Lead.campaign_id == campaign.id,
+            Lead.status.in_(consts.LEAD_PROSPECT_STATES),
+            Lead.nurture_state.is_(None),
+            Lead.source == "comment",
+        )
+        if start_at is not None:
+            stmt = stmt.where(lead_time >= start_at)
+        if end_at is not None:
+            stmt = stmt.where(lead_time < end_at)
+        leads = db.scalars(stmt.order_by(Lead.id).limit(BATCH)).all()
         if not leads:
             continue
         own = _own_uids(db, campaign.workspace_id)
@@ -349,7 +366,16 @@ def after_visit(db: Session, job: Job, result: dict[str, Any]) -> None:
     if account.state != consts.ACCOUNT_ACTIVE:
         release(lead)
         return
-    actions = options_of(db.get(Campaign, lead.campaign_id))["nurture_actions"]
+    opts = options_of(db.get(Campaign, lead.campaign_id))
+    actions = opts["nurture_actions"]
+    start_at, end_at = engage_window(opts, now)
+    if start_at is not None or end_at is not None:
+        dated = [(p, parse_date_boundary(p.get("published_at"))) for p in posts]
+        in_range = [p for p, dt in dated if dt is None or in_time_window(dt, start_at, end_at)]
+        if not in_range:
+            _skip(lead, "对方在指定时间内没有发布作品", now)
+            return
+        posts = in_range
     post = posts[0]
     title = str(post.get("title") or post.get("content") or "")[:120]
     reason = _reason(db, lead)

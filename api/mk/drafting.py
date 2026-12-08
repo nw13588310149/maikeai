@@ -14,7 +14,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..ai import AiError, ProductBrief, check_text, draft_message, risk_words_for
+from ..ai import AiError, ProductBrief, check_text, draft_message, own_links_in, risk_words_for
 from ..core import site
 from ..core.db import utcnow
 from ..core.errors import AppError
@@ -33,7 +33,9 @@ def check_action_text(db: Session, *, workspace_id: int, product_id: int | None,
     product = db.get(Product, product_id) if product_id else None
     banned_words = product.banned_words if product and product.banned_words else []
     risk = risk_words_for(site.get(db, "risk_words"), platform, kind)
-    result = check_text(text, platform=platform, kind=kind, banned_words=banned_words, risk=risk)
+    # 获客回复结尾接的引导话是商家自己写的，里面的网址不拦，记一条提醒（契约第 12.7 节）
+    own = own_links_in(product.cta or "") if product and kind == consts.ACTION_KIND_REPLY else ()
+    result = check_text(text, platform=platform, kind=kind, banned_words=banned_words, risk=risk, own_links=own)
     return {"ok": result.ok, "hits": [hit.__dict__ for hit in result.hits]}
 
 

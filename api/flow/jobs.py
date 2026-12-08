@@ -138,11 +138,20 @@ def flow_report(db: Session, now: datetime | None = None) -> int:
             parts.append(f"发出 {report['published']} 条")
         if report["replies"]:
             parts.append(f"回复 {report['replies']} 条评论")
-        body = f"今天{'，'.join(parts)}。按页面上写的口径，这些事自己做大约要 {report['saved_minutes']} 分钟。"
+        body = f"今天{'，'.join(parts)}。这些事要是自己做，大约要花{human_minutes(report['saved_minutes'])}（按战报页上写的估算方法）。"
         if notify.send(db, workspace.owner_id, "marketing", "今天的战报", body, f"/team?view=report&day={day}", f"flow-report:{workspace.id}:{day}"):
             count += 1
         db.commit()
     return count
+
+
+def human_minutes(minutes: int) -> str:
+    """把分钟数说成人话：不到一小时说「45 分钟」，超过的说「14 小时 27 分钟」，整小时不带分钟。前面带一个空格，接在中文后面用。"""
+    total = max(0, int(minutes or 0))
+    hours, rest = divmod(total, 60)
+    if not hours:
+        return f" {rest} 分钟"
+    return f" {hours} 小时" + (f" {rest} 分钟" if rest else "")
 
 
 def flow_cleanup(db: Session, now: datetime | None = None) -> int:

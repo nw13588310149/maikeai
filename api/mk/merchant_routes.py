@@ -25,7 +25,7 @@ from ..workspaces.deps import current_workspace
 from ..workspaces.service import require_active
 from . import consts, live, platforms
 from .grants import activity_out, grant_caps, grants_of, routine_of, set_grants, set_routine, today_counts
-from .limits import caps_today, effective_limits, platform_defaults, used_today, validate_custom_limits
+from .limits import caps_today, effective_limits, platform_defaults, risk_cooldown_until, used_today, validate_custom_limits
 from .models import Activity, Artifact, BrowseSession, Job, OutreachAction, PlatformAccount, Runner, RunnerPairCode
 from .queue import cancel_jobs, cancel_queued, enqueue
 from .utils import is_runner_online, runner_row, surfaces_of
@@ -85,6 +85,8 @@ def account_out(db: Session, account: PlatformAccount) -> dict[str, Any]:
         "limits": effective_limits(db, account),
         "limits_custom": account.limits or {},
         "caps_today": caps_today(db, account),
+        # 刚被平台拦过的减量期到什么时候（契约第 32 节）；不在减量期为 null
+        "risk_cooldown_until": iso(risk_cooldown_until(account)),
         "used_today": used_today(db, account),
         "next_action_at": iso(account.next_action_at),
         "last_action_at": iso(account.last_action_at),

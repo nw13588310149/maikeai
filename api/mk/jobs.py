@@ -294,40 +294,87 @@ def job_mk_score(db: Session, now: datetime | None = None, rng: random.Random | 
 
 
 def job_mk_draft(db: Session, now: datetime | None = None, rng: random.Random | None = None) -> int:
-    """为合格线索生成草稿。"""
+    """为合格线索生成草稿。先起草哪些、只起草哪个时间段的评论，按各个获客任务自己的设置（engage_order、engage_time_range）。"""
+    from .engage_order import order_leads
+    from .nurture import engage_window, options_of
+    from .time_filter import in_time_window
+
+    now = now or utcnow()
     count = 0
     # 获客号回不回复评论是可选的（契约第 30.2 节）：没开的任务，潜在客户留给养号，这里不碰
-    replying = select(Campaign.id).where(Campaign.auto_draft.is_(True))
-    leads = db.scalars(
-        select(Lead).where(Lead.status == consts.LEAD_QUALIFIED, Lead.campaign_id.in_(replying)).order_by(Lead.id).limit(20)
-    ).all()
-    for lead in leads:
-        campaign = db.get(Campaign, lead.campaign_id)
-        if not campaign or not campaign.auto_draft or not active_subscription(db, lead.workspace_id):
+    campaigns = db.scalars(select(Campaign).where(Campaign.auto_draft.is_(True)).order_by(Campaign.id)).all()
+    for campaign in campaigns:
+        if count >= 20:
+            break
+        if not active_subscription(db, campaign.workspace_id):
             continue
-        account = db.get(PlatformAccount, lead.found_by_account_id) if lead.found_by_account_id else None
-        if not account or account.state != consts.ACCOUNT_ACTIVE:
-            continue
-        try:
-            create_draft_action(db, lead, account, consts.ACTION_KIND_REPLY, auto=(account.mode == consts.MODE_AUTO))
-            count += 1
-        except Exception:
-            continue
+        options = options_of(campaign)
+        start_at, end_at = engage_window(options, now)
+        stmt = select(Lead).where(Lead.status == consts.LEAD_QUALIFIED, Lead.campaign_id == campaign.id)
+        # 时间段先在查询里筛：不然排在前面的一百条都在时间段外面时，后面合适的永远轮不到
+        moment = func.coalesce(Lead.content_at, Lead.created_at)
+        if start_at is not None:
+            stmt = stmt.where(moment >= start_at)
+        if end_at is not None:
+            stmt = stmt.where(moment < end_at)
+        for lead in db.scalars(order_leads(stmt, options["engage_order"]).limit(100)).all():
+            if count >= 20:
+                break
+            if not in_time_window(lead.content_at or lead.created_at, start_at, end_at):
+                continue
+            account = db.get(PlatformAccount, lead.found_by_account_id) if lead.found_by_account_id else None
+            if not account or account.state != consts.ACCOUNT_ACTIVE:
+                continue
+            try:
+                create_draft_action(db, lead, account, consts.ACTION_KIND_REPLY, auto=(account.mode == consts.MODE_AUTO))
+                count += 1
+            except Exception:
+                continue
     db.commit()
     return count
 
 
 def job_mk_dispatch(db: Session, now: datetime | None = None, rng: random.Random | None = None) -> int:
-    """把已审核动作下发为写任务。"""
+    """把已审核动作下发为写任务。
+
+    由线索来的获客回复，先发哪些、只发哪个时间段的评论，按它所属获客任务的设置（engage_order、engage_time_range）：
+    设置是在起草之后改的也算数，时间段外的留着不发（不记失败），改回来就接着发。
+    """
+    from .engage_order import dispatch_key, lead_moment
+    from .nurture import engage_window
+    from .time_filter import in_time_window
+
     now = now or utcnow()
     rng = rng or random.Random()
     count = 0
-    actions = db.scalars(
-        select(OutreachAction).where(OutreachAction.state == consts.ACTION_APPROVED).order_by(OutreachAction.id)
+    rows = db.execute(
+        select(OutreachAction, Lead)
+        .outerjoin(Lead, Lead.id == OutreachAction.lead_id)
+        .where(OutreachAction.state == consts.ACTION_APPROVED)
+        .order_by(OutreachAction.id)
     ).all()
-    for action in actions:
+    rules: dict[int, tuple[str, datetime | None, datetime | None]] = {}
+
+    def rule_of(campaign_id: int | None) -> tuple[str, datetime | None, datetime | None]:
+        if not campaign_id:
+            return "", None, None
+        if campaign_id not in rules:
+            options = options_of(db.get(Campaign, campaign_id))
+            rules[campaign_id] = (options["engage_order"], *engage_window(options, now))
+        return rules[campaign_id]
+
+    def scouted(action: OutreachAction, lead: Lead | None) -> Lead | None:
+        """只有「获客号回复线索的那条评论」受这两项设置管；养号的点赞评论、回复自己作品下的评论照旧。"""
+        return lead if action.kind == consts.ACTION_KIND_REPLY and action.conversation_id is None else None
+
+    ordered = sorted(rows, key=lambda row: dispatch_key(rule_of(row[0].campaign_id)[0], row[0], scouted(row[0], row[1])))
+    for action, lead in ordered:
         if action.job_id:
             continue
+        if scouted(action, lead) is not None:
+            _, start_at, end_at = rule_of(action.campaign_id)
+            if not in_time_window(lead_moment(lead), start_at, end_at):
+                continue
         account = db.get(PlatformAccount, action.account_id)
         if not account or account.state != consts.ACCOUNT_ACTIVE or not active_subscription(db, action.workspace_id):
             continue

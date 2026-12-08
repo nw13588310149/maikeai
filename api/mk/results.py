@@ -107,10 +107,15 @@ def _handle_common_error(db: Session, job: Job, error_code: str | None, error: s
         cancel_queued(db, account_id=account.id, kinds=(consts.KIND_SEARCH, consts.KIND_FETCH_COMMENTS))
         return job.kind not in consts.WRITE_KINDS
     if error_code == consts.ERR_NEED_LOGIN and account:
+        from datetime import timedelta
+
+        # 刚被平台暂停、紧跟着又报登录失效：是同一次事故，暂停那条站内信已经叫人去处理了，不再追发一条
+        same_incident = account.risk_at is not None and utcnow() - account.risk_at < timedelta(minutes=SAME_INCIDENT_MINUTES)
         routine_stop(account)
         account.state = consts.ACCOUNT_NEED_LOGIN
         account.status_note = error or "登录已失效，请重新登录"
-        _notify_account(db, account, "账号需要重新登录", account.status_note, f"need-login:{account.id}:{utcnow():%Y%m%d}")
+        if not same_incident:
+            _notify_account(db, account, "账号需要重新登录", account.status_note, f"need-login:{account.id}:{utcnow():%Y%m%d}")
         cancel_queued(db, account_id=account.id, write_only=True)
         return job.kind not in consts.WRITE_KINDS
     if error_code == consts.ERR_SELECTOR_BROKEN:
@@ -139,10 +144,23 @@ def _retry_read_job(job: Job, error_code: str | None, now) -> bool:
     return True
 
 
+_PLATFORM_NAMES = {"xhs": "小红书", "douyin": "抖音"}
+# 刚被平台暂停后这么多分钟内又报登录失效，算同一次事故，不再单独发一条站内信
+SAME_INCIDENT_MINUTES = 10
+
+
+def account_title(account: PlatformAccount, title: str) -> str:
+    """站内信标题里写明是哪个账号：两个号前后脚出事时，光写「账号已风控暂停」分不清是谁。"""
+    name = (account.nickname or account.label or "").strip()
+    platform = _PLATFORM_NAMES.get(account.platform, account.platform or "")
+    who = f"{platform}「{name}」" if name else f"{platform}账号"
+    return f"{title}：{who}"
+
+
 def _notify_account(db: Session, account: PlatformAccount, title: str, body: str, dedupe_key: str) -> None:
     user_id = owner_id_of(db, account.workspace_id)
     if user_id:
-        notify.send(db, user_id, "marketing", title, body, "/accounts", dedupe_key)
+        notify.send(db, user_id, "marketing", account_title(account, title), body, "/accounts", dedupe_key)
 
 
 def _mark_login_failed(db: Session, job: Job, message: str) -> None:
