@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlsplit
 
 from mkrunner.adapters.base import (
     AdapterContext,
@@ -100,12 +101,109 @@ async def _sort_latest(ctx: AdapterContext, hub: ResponseHub) -> dict | None:
         return None
 
 
+async def _search_dom(ctx: AdapterContext, limit: int) -> list[Item]:
+    """页面把搜索结果直接画出来了、但没拦到 search/notes 接口时，直接从渲染好的卡片里读。"""
+    found: list[Item] = []
+    seen: set[str] = set()
+    max_pages = page_cap(limit, SEARCH_PER_PAGE, SEARCH_PAGES)
+    script = """() => {
+      const cards = document.querySelectorAll('section.note-item, .feeds-container section.note-item, .feeds-container .note-item');
+      const out = [];
+      for (const el of cards) {
+        const a = el.querySelector("a.cover[href*='/explore/'], a[href*='/search_result/'], a[href*='/explore/'], a.cover");
+        if (!a) continue;
+        const href = a.getAttribute('href') || '';
+        const titleEl = el.querySelector('.title span, a.title span, .title, a.title');
+        const authorEl = el.querySelector('.author .name, .author-wrapper .name, .name');
+        const likeEl = el.querySelector('.like-wrapper .count, .count');
+        out.push({
+          href,
+          title: (titleEl && titleEl.textContent || '').trim(),
+          author: (authorEl && authorEl.textContent || '').trim(),
+          likes: (likeEl && likeEl.textContent || '').trim(),
+        });
+      }
+      return out;
+    }"""
+    for step in range(max_pages + 1):
+        try:
+            rows = await ctx.page.evaluate(script)
+        except Exception:
+            rows = []
+        added = 0
+        for row in rows or []:
+            href = str((row or {}).get("href") or "")
+            note_id = urls.note_id_from(href)
+            if not note_id or note_id in seen:
+                continue
+            qs = parse_qs(urlsplit(href).query)
+            token = (qs.get("xsec_token") or [""])[0]
+            seen.add(note_id)
+            found.append(
+                Item(
+                    platform_item_id=note_id,
+                    url=urls.note(note_id, token),
+                    title=str((row or {}).get("title") or "")[:120],
+                    author_name=str((row or {}).get("author") or "")[:60],
+                    like_count=parse.count_text((row or {}).get("likes") or ""),
+                    extra={"xsec_token": token, "kind": "post"},
+                )
+            )
+            added += 1
+        if len(found) >= limit or step >= max_pages or ctx.reading_out_of_time():
+            break
+        if step > 0 and added == 0:
+            break
+        await _scroll_more(ctx, None)
+    return found[:limit]
+
+
+async def _submit_search_box(ctx: AdapterContext, hub: ResponseHub, keyword: str) -> dict | None:
+    """直达 /search_result 内容区空白时，通过页面顶部搜索框输入关键词回车触发前端正式搜索请求。"""
+    for sel in ("#search-input", "input.search-input", "input[placeholder*='搜索']"):
+        box = ctx.page.locator(sel).first
+        try:
+            if await box.count() == 0 or not await box.is_visible():
+                continue
+            mark = len(hub.records)
+            await box.click(timeout=2000)
+            await box.fill("")
+            await box.fill(keyword)
+            await ctx.page.keyboard.press("Enter")
+            return await wait_api(ctx, hub, "/search/notes", after=mark, timeout=10)
+        except AdapterError as exc:
+            if exc.code != "timeout":
+                raise
+            return None
+        except Exception:
+            continue
+    return None
+
+
 async def search(ctx: AdapterContext, keyword: str, limit: int, sort: str) -> list[Item]:
     want = max(1, int(limit or 10))
     hub = ResponseHub(ctx.page)
     try:
         await open_page(ctx, urls.search(keyword))
-        rec = await wait_api(ctx, hub, urls.API_SEARCH)
+        rec = None
+        try:
+            rec = await wait_api(ctx, hub, "/search/notes", timeout=6)
+        except AdapterError as exc:
+            if exc.code != "timeout":
+                raise
+            seen_urls = [urls._path(str(r.get("url") or "")) for r in hub.records[-10:]]
+            ctx.log.info("小红书直达搜索页未拦到 /search/notes（已见接口: %s），尝试页面读取或搜索框回车", seen_urls)
+            if await any_visible(ctx, "search.item"):
+                if sort == "latest":
+                    await _sort_latest(ctx, hub)
+                return await _search_dom(ctx, want)
+            rec = await _submit_search_box(ctx, hub, keyword)
+            if rec is None:
+                if await any_visible(ctx, "search.item"):
+                    if sort == "latest":
+                        await _sort_latest(ctx, hub)
+                    return await _search_dom(ctx, want)
+                raise
         if sort == "latest":
             rec = await _sort_latest(ctx, hub) or rec
         found: list[Item] = []
@@ -120,7 +218,7 @@ async def search(ctx: AdapterContext, keyword: str, limit: int, sort: str) -> li
             if len(found) >= want or not parse.has_more(rec.get("data")) or pages >= max_pages or ctx.reading_out_of_time():
                 break
             pages += 1
-            following = await next_page(ctx, hub, urls.API_SEARCH, None)
+            following = await next_page(ctx, hub, "/search/notes", None)
             if following is None:
                 break
             rec = following

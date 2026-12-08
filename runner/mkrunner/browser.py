@@ -25,6 +25,39 @@ _OFFSCREEN = {"left": -2400, "top": -2400, "width": 1280, "height": 800}
 # 同一个号的窗口弹到前面以后，这么多秒内只要它还在屏幕上，就不再抢一次前台
 PRESENT_QUIET_S = 30.0
 _BROWSER_EXES = {"chrome.exe", "msedge.exe", "chromium.exe"}
+_IDLE_HTML = """<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>脉客助手 · 当前暂无动作</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(180deg, #f4f7fb 0%, #eaf0f8 100%);
+    font-family: "Microsoft YaHei", "PingFang SC", -apple-system, sans-serif; color: #16233a;
+  }
+  .card {
+    width: min(460px, 90vw); padding: 36px 32px; border-radius: 20px; background: #fff;
+    box-shadow: 0 12px 36px rgba(22, 35, 58, 0.08); text-align: center;
+  }
+  .dot {
+    width: 48px; height: 48px; margin: 0 auto 16px; border-radius: 50%;
+    background: #eef4ff; color: #2b6cb0; display: flex; align-items: center; justify-content: center;
+    font-size: 22px; font-weight: 700;
+  }
+  h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; }
+  p { margin: 0; font-size: 14px; line-height: 1.7; color: #5b6b84; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="dot">✓</div>
+    <h1>当前暂无动作</h1>
+    <p>这个账号目前处于待命状态。有新任务（搜索、回复、发布或养号）时，窗口会自动打开对应平台页面并开始执行。</p>
+  </div>
+</body>
+</html>"""
 
 
 def _audio_script(muted: bool) -> str:
@@ -574,6 +607,14 @@ class BrowserPool:
             log.info("读取窗口位置失败")
             return None
 
+    async def _show_idle_if_blank(self, page: Any) -> None:
+        try:
+            url = str(getattr(page, "url", "") or "")
+            if url in ("", "about:blank"):
+                await page.set_content(_IDLE_HTML, wait_until="domcontentloaded")
+        except Exception:
+            log.info("写入空闲提示页失败，已忽略")
+
     async def open_for_view(self, account_id: Any) -> bool:
         """商家要看、浏览器还没开：用这个账号的配置目录打开，并留在屏幕上。"""
         key = str(account_id)
@@ -586,7 +627,10 @@ class BrowserPool:
             except Exception:
                 log.exception("为查看打开账号 %s 的浏览器失败", key)
                 return False
-        return self.page_for(key) is not None
+        page = self.page_for(key)
+        if page is not None:
+            await self._show_idle_if_blank(page)
+        return page is not None
 
     async def ensure_visible(self, account_id: Any, *, busy: bool = False) -> bool:
         """把窗口放到屏幕上。浏览器接口报了成功但窗口还在屏幕外时，用系统接口再挪一次；空闲时重开一次。"""

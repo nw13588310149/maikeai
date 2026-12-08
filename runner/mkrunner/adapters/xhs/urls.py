@@ -63,7 +63,7 @@ def home() -> str:
 
 
 def search(keyword: str) -> str:
-    return web("/search_result?" + urlencode({"keyword": keyword or "", "source": "web_search_result_notes"}))
+    return web("/search_result?" + urlencode({"keyword": keyword or "", "source": "web_explore_feed", "type": "51"}))
 
 
 def note(note_id: str, xsec_token: str = "", source: str = "pc_feed") -> str:
