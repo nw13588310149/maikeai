@@ -5,6 +5,9 @@ from __future__ import annotations
 import hashlib
 import mimetypes
 import os
+import shutil
+import struct
+import subprocess
 import tempfile
 from pathlib import Path
 from typing import BinaryIO, Iterable
@@ -65,6 +68,70 @@ def _validate_kind(sniffed: tuple[str, str] | None, filename: str, content_type:
     return kind, detected_mime
 
 
+def _mp4_needs_faststart(path: Path) -> bool:
+    """检查 MP4 的 moov 索引是否排在 mdat 后面（在后面会导致浏览器首播卡顿）。"""
+    try:
+        size = path.stat().st_size
+        pos = 0
+        with path.open("rb") as fp:
+            while pos + 8 <= size:
+                fp.seek(pos)
+                header = fp.read(8)
+                if len(header) < 8:
+                    return False
+                atom_size, atom_type = struct.unpack(">I4s", header)
+                if atom_size == 1:
+                    ext = fp.read(8)
+                    if len(ext) < 8:
+                        return False
+                    atom_size = struct.unpack(">Q", ext)[0]
+                elif atom_size == 0:
+                    atom_size = size - pos
+                if atom_type == b"moov":
+                    return False
+                if atom_type == b"mdat":
+                    return True
+                if atom_size < 8:
+                    return False
+                pos += atom_size
+    except OSError:
+        return False
+    return False
+
+
+def _faststart_mp4(path: Path) -> tuple[int, str] | None:
+    """无损把 MP4 的 moov 移到文件头，返回新的 (size, sha256)；不需要或环境无 ffmpeg 时返回 None。"""
+    if not _mp4_needs_faststart(path):
+        return None
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return None
+    tmp_out = path.with_suffix(".faststart.mp4")
+    try:
+        proc = subprocess.run(
+            [ffmpeg, "-y", "-v", "error", "-i", str(path), "-c", "copy", "-movflags", "+faststart", str(tmp_out)],
+            capture_output=True,
+            timeout=60,
+        )
+        if proc.returncode != 0 or not tmp_out.exists() or tmp_out.stat().st_size <= 0:
+            tmp_out.unlink(missing_ok=True)
+            return None
+        os.replace(tmp_out, path)
+        digest = hashlib.sha256()
+        total = 0
+        with path.open("rb") as fp:
+            while True:
+                chunk = fp.read(65536)
+                if not chunk:
+                    break
+                digest.update(chunk)
+                total += len(chunk)
+        return total, digest.hexdigest()
+    except Exception:
+        tmp_out.unlink(missing_ok=True)
+        return None
+
+
 def _asset_from_file(
     db: Session,
     workspace_id: int,
@@ -96,6 +163,10 @@ def _asset_from_file(
     storage = get_storage()
     rel = new_rel_path(workspace_id, kind, _extension(filename, mime))
     storage.save_file(rel, temp_path)
+    if kind == consts.ASSET_VIDEO and mime == "video/mp4":
+        fast = _faststart_mp4(storage.local_path(rel))
+        if fast is not None:
+            size, sha256 = fast
     try:
         info = probe(storage.local_path(rel))
         thumb_rel = None

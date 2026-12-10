@@ -25,7 +25,7 @@ from .studio_helpers import make_content, merchant_with_account, workspace_of
 ROOT = Path(__file__).resolve().parents[2]
 PUBLICATION_KEYS = {
     "id", "content_id", "account", "platform", "state", "scheduled_at", "published_at", "url", "error_code", "error",
-    "artifact_id", "content",
+    "wait_reason", "artifact_id", "content",
 }
 
 
@@ -317,3 +317,34 @@ def test_risk_pause_returns_queued_publication(client, db, studio):
     runner.heartbeat()
     assert flow_publish(db) == 1
     assert [item["kind"] for item in runner.lease()] == ["publish"]
+
+
+def test_publish_wait_reason(client, db, studio):
+    """到点或点击现在发但被拦截时，接口返回人话等待原因（离线、30分钟间隔、前面排队等）。"""
+    user, runner, account = merchant_with_account(client, db, "13996000012")
+    # 1) 助手离线
+    _, pub1 = _approve_now(client, db, user)
+    r_row = db.get(Runner, db.get(PlatformAccount, account["id"]).runner_id)
+    r_row.last_seen_at = utcnow() - timedelta(minutes=10)
+    db.commit()
+    res_offline = client.post(f"/api/v1/publications/{pub1.id}/now", headers=user["h"]).json()
+    assert res_offline["wait_reason"] and "脉客助手未在线" in res_offline["wait_reason"]
+
+    # 2) 助手在线 -> 具备下发条件，wait_reason 为 None
+    runner.heartbeat()
+    res_ready = client.post(f"/api/v1/publications/{pub1.id}/now", headers=user["h"]).json()
+    assert res_ready["wait_reason"] is None
+
+    # 3) 同一账号前面还有一条到期排期 -> 提示排队
+    _, pub2 = _approve_now(client, db, user)
+    res_ahead = client.post(f"/api/v1/publications/{pub2.id}/now", headers=user["h"]).json()
+    assert res_ahead["wait_reason"] and "前面还有 1 条" in res_ahead["wait_reason"]
+
+    # 4) pub1 刚发完 -> pub2 受 30 分钟发布间隔保护，返回明确原因和预计时间
+    p1 = db.get(Publication, pub1.id)
+    p1.state = "published"
+    p1.published_at = utcnow() - timedelta(minutes=5)
+    db.commit()
+    res_gap = client.post(f"/api/v1/publications/{pub2.id}/now", headers=user["h"]).json()
+    assert res_gap["wait_reason"] and "30 分钟" in res_gap["wait_reason"] and "预计" in res_gap["wait_reason"]
+

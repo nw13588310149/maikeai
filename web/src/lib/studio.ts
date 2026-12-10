@@ -358,6 +358,7 @@ export interface Publication {
   url: string | null
   error_code: string | null
   error: string | null
+  wait_reason?: string | null
   artifact_id: number | null
   content: { id: number; title: string; format: ContentFormat; cover_thumb_url: string | null }
 }

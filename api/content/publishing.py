@@ -7,25 +7,31 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from .. import notify
 from ..core.db import utcnow
 from ..core.errors import AppError, NotFound
 from ..mk import consts as mk_consts
+from ..mk import platforms
+from ..mk.grants import grants_of
 from ..mk.human_errors import human_error
-from ..mk.models import Activity, Artifact, Job, PlatformAccount
+from ..mk.limits import active_now, caps_today, dispatch_capacity, effective_limits, has_open_write_job, is_seat_allowed, risk_cooldown_until, used_today
+from ..mk.models import Activity, Artifact, Job, PlatformAccount, Runner
 from ..mk.queue import enqueue, register_cancelled_handler, register_lease_expired_handler, register_leased_handler
 from ..mk.results import register
 from ..mk.usage import bump
-from ..models import Workspace
+from ..mk.utils import is_runner_online
+from ..models import Workspace, WorkspaceSubscription
+from ..workspaces.service import is_active
 from . import consts
 from .assets import get_asset
 from .models import Asset, ContentItem, Publication
+from .prefs import get_prefs
 from .scheduling import new_publication
 
 
@@ -191,6 +197,95 @@ def retry_publication(db: Session, publication: Publication, now: datetime | Non
     if db.scalar(select(Publication.id).where(Publication.content_id == item.id, Publication.account_id == account.id, Publication.state.in_(consts.PUB_ONCE_STATES)).limit(1)):
         raise AppError("这条内容在这个账号上已经有一条排期了", code="invalid_state")
     return new_publication(db, item, account, now or utcnow())
+
+
+def _cn_hhmm(value: datetime, now: datetime) -> str:
+    """UTC 时间转为北京时间展示，跨天时带上日期或「明天」。"""
+    target_cn = value + timedelta(hours=8)
+    now_cn = now + timedelta(hours=8)
+    hm = target_cn.strftime("%H:%M")
+    days = (target_cn.date() - now_cn.date()).days
+    if days <= 0:
+        return hm
+    if days == 1:
+        return f"明天 {hm}"
+    return target_cn.strftime("%m-%d %H:%M")
+
+
+def publish_wait_reason(db: Session, publication: Publication, *, now: datetime | None = None) -> str | None:
+    """到点（或刚点「现在发」）但暂未下发时，返回给商家看的中文等待原因；已具备下发条件或未到点返回 None。"""
+    if publication.state != consts.PUB_SCHEDULED or publication.scheduled_at is None:
+        return None
+    now = now or utcnow()
+    if publication.scheduled_at > now + timedelta(seconds=60):
+        return None
+    subscription = db.scalar(select(WorkspaceSubscription).where(WorkspaceSubscription.workspace_id == publication.workspace_id))
+    if not is_active(subscription):
+        return "当前套餐未生效，续费后会继续发布"
+    if get_prefs(db, publication.workspace_id).paused:
+        return "自动发布已暂停，恢复后会继续发出"
+    account = db.get(PlatformAccount, publication.account_id)
+    if not account or account.state == mk_consts.ACCOUNT_REMOVED:
+        return "发布账号已移除，无法发送"
+    if account.state == mk_consts.ACCOUNT_PAUSED:
+        return "账号已暂停，恢复后会继续发布"
+    if account.state == mk_consts.ACCOUNT_NEED_LOGIN:
+        return "账号登录已失效，重新扫码登录后会继续发布"
+    if account.state != mk_consts.ACCOUNT_ACTIVE:
+        return "账号当前不可用，请到「账号」页查看状态"
+    if not platforms.has_capability(db, account.platform, mk_consts.CAPABILITY_PUBLISH):
+        return "这个平台暂未开放自动发布"
+    runner = db.get(Runner, account.runner_id) if account.runner_id else None
+    if not is_runner_online(runner):
+        return "脉客助手未在线，打开电脑上的脉客助手后会自动发布"
+    if not grants_of(db, account).get("publish", {}).get("enabled", True):
+        return "这个账号关闭了自动发布，到「账号」页打开后会继续发"
+    if not is_seat_allowed(db, account):
+        return "当前套餐可用账号数不足，升级后可继续发布"
+    workspace = db.get(Workspace, publication.workspace_id)
+    ws_settings = (workspace.settings or {}) if workspace else {}
+    if not active_now(ws_settings, now):
+        start = str(ws_settings.get("active_start") or "09:00")
+        end = str(ws_settings.get("active_end") or "22:30")
+        return f"当前不在工作时段（{start}–{end}），到点后会自动发出"
+    if account.next_action_at is not None and account.next_action_at > now:
+        return f"账号正在冷却，预计 {_cn_hhmm(account.next_action_at, now)} 后继续发布"
+    if dispatch_capacity(db, account, mk_consts.KIND_PUBLISH, now) <= 0:
+        cap = caps_today(db, account, now).get("publish", 0)
+        used = used_today(db, account, now).get("publish", 0)
+        if risk_cooldown_until(account, now) is not None:
+            return f"这个账号今天已发满（{used}/{cap} 条，近期触发过平台限制已自动减量），明天会继续"
+        return f"这个账号今天已发满（{used}/{cap} 条），明天会自动继续"
+    if has_open_write_job(db, account.id):
+        return "这个账号正在执行另一条任务，完成后会自动发这条"
+    gap = int(effective_limits(db, account).get("publish_gap_s", 1800) or 0)
+    if gap > 0:
+        last = db.scalar(
+            select(Publication.published_at)
+            .where(Publication.account_id == account.id, Publication.state.in_((consts.PUB_PUBLISHED, consts.PUB_UNCERTAIN)), Publication.published_at.is_not(None))
+            .order_by(Publication.published_at.desc())
+            .limit(1)
+        )
+        if last and (now - last).total_seconds() < gap:
+            ready_at = last + timedelta(seconds=gap)
+            gap_min = max(1, round(gap / 60))
+            return f"为避免频繁发布，同一账号每 {gap_min} 分钟发一条，预计 {_cn_hhmm(ready_at, now)} 自动发出"
+    ahead = db.scalar(
+        select(func.count())
+        .select_from(Publication)
+        .where(
+            Publication.account_id == account.id,
+            Publication.state == consts.PUB_SCHEDULED,
+            Publication.scheduled_at <= now,
+            or_(
+                Publication.scheduled_at < publication.scheduled_at,
+                and_(Publication.scheduled_at == publication.scheduled_at, Publication.id < publication.id),
+            ),
+        )
+    ) or 0
+    if ahead > 0:
+        return f"前面还有 {ahead} 条待发内容排队，轮到后会自动发出"
+    return None
 
 
 def reschedule_publication(db: Session, publication: Publication, when: datetime) -> Publication:

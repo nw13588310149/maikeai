@@ -95,7 +95,12 @@ function cardNote(c: Content, platformLabel: (code: string) => string): { text: 
   const next = pubs
     .filter((p) => p.state === 'scheduled' || p.state === 'queued' || p.state === 'publishing')
     .sort((a, b) => ((a.scheduled_at || '') < (b.scheduled_at || '') ? -1 : 1))[0]
-  if (next) return { text: `${platformLabel(next.platform)} · ${next.state === 'scheduled' ? whenLabel(next.scheduled_at) : PUBLICATION_STATE_NAMES[next.state]}` }
+  if (next) {
+    if (next.state === 'scheduled' && next.wait_reason) {
+      return { text: `${platformLabel(next.platform)} · ${next.wait_reason}`, tone: 'turn' }
+    }
+    return { text: `${platformLabel(next.platform)} · ${next.state === 'scheduled' ? whenLabel(next.scheduled_at) : PUBLICATION_STATE_NAMES[next.state]}` }
+  }
   const done = pubs.filter((p) => p.state === 'published').sort((a, b) => ((a.published_at || '') > (b.published_at || '') ? -1 : 1))[0]
   if (done) return { text: `${platformLabel(done.platform)} · ${whenLabel(done.published_at)} 发出` }
   if (c.status === 'approved') return { text: '还没有能发布的账号' }

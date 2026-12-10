@@ -424,8 +424,14 @@ def asset_file(asset_id: int, thumb: int = 0, ws: Workspace = Depends(current_wo
     rel = asset.thumb_path if use_thumb else asset.path
     if not storage.exists(rel):
         raise NotFound("素材文件不存在")
-    # 缩略图一律是 JPEG，不能沿用原文件的类型
-    return FileResponse(storage.local_path(rel), media_type="image/jpeg" if use_thumb else asset.mime, filename=None if use_thumb else asset.name, content_disposition_type="inline")
+    # 缩略图一律是 JPEG，不能沿用原文件的类型；素材内容按 ID 不可变，允许浏览器本地缓存 1 天减少重复缓冲
+    return FileResponse(
+        storage.local_path(rel),
+        media_type="image/jpeg" if use_thumb else asset.mime,
+        filename=None if use_thumb else asset.name,
+        content_disposition_type="inline",
+        headers={"Cache-Control": "private, max-age=86400"},
+    )
 
 
 all_routers = [router, runner_router, gen_router]

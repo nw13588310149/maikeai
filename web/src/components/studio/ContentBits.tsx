@@ -114,8 +114,19 @@ export function approvedMessage(content: Content): string {
   return next ? `通过了，${whenLabel(next.scheduled_at)} 发布` : '通过了。还没有能发布的账号，接上之后会自动排期'
 }
 
-/** 点了「通过，现在发」之后的那句话。没有能发布的账号时不会马上发，要说清楚。 */
+/** 点了「通过，现在发」之后的那句话。没有能发布的账号或当前需等待冷却/排队时，要如实说清楚。 */
 export function approvedNowMessage(content: Content): string {
-  const going = content.publications.some((p) => p.state === 'scheduled' || p.state === 'queued' || p.state === 'publishing')
-  return going ? '通过了，马上开始发布，一两分钟内能看到结果' : '通过了。还没有能发布的账号，接上之后会自动排期'
+  const active = content.publications.filter((p) => p.state === 'scheduled' || p.state === 'queued' || p.state === 'publishing')
+  if (!active.length) return '通过了。还没有能发布的账号，接上之后会自动排期'
+  const waiting = active.filter((p) => p.state === 'scheduled' && p.wait_reason)
+  if (waiting.length === active.length) {
+    const first = waiting[0]
+    const label = waiting.length > 1 ? `${platformName(first.platform)}：` : ''
+    return `已通过，${label}${first.wait_reason}`
+  }
+  if (waiting.length > 0) {
+    const first = waiting[0]
+    return `通过了，部分账号马上发；${platformName(first.platform)}：${first.wait_reason}`
+  }
+  return '通过了，马上开始发布，一两分钟内能看到结果'
 }

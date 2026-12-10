@@ -23,7 +23,7 @@ CONTENT_KEYS = {
 ASSET_REF_KEYS = {"id", "kind", "source", "url", "thumb_url", "width", "height", "duration_ms"}
 PUBLICATION_KEYS = {
     "id", "content_id", "account", "platform", "state", "scheduled_at", "published_at", "url", "error_code", "error",
-    "artifact_id", "content",
+    "wait_reason", "artifact_id", "content",
 }
 
 

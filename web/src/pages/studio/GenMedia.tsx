@@ -3,7 +3,7 @@
  * 做内容的抽屉和素材页也用这里的 AssetVideo，演示里的视频在哪儿都能播。
  */
 
-import { Loader2, Play } from 'lucide-react'
+import { Loader2, Play, RotateCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { mediaUrl } from '@/lib/api'
@@ -47,9 +47,19 @@ export function AssetVideo({
 }) {
   const [state, setState] = useState<VideoState>('idle')
   const [src, setSrc] = useState('')
+  const [buffering, setBuffering] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [retrySeq, setRetrySeq] = useState(0)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
   const alive = useRef(true)
   const poster = mediaUrl(asset.thumb_url)
   const fitClass = fit === 'contain' ? 'object-contain' : 'object-cover'
+
+  useEffect(() => {
+    setBuffering(false)
+    setFailed(false)
+    setRetrySeq(0)
+  }, [asset.id])
 
   useEffect(() => {
     alive.current = true
@@ -83,7 +93,66 @@ export function AssetVideo({
   }, [asset.id, autoStart, start])
 
   if (!IS_DEMO) {
-    return <video key={asset.id} src={mediaUrl(asset.url)} poster={poster || undefined} controls preload="metadata" playsInline className={cn('h-full w-full bg-navy', fitClass, className)} />
+    const baseSrc = mediaUrl(asset.url)
+    const videoSrc = retrySeq > 0 ? `${baseSrc}${baseSrc.includes('?') ? '&' : '?'}r=${retrySeq}` : baseSrc
+    return (
+      <div className={cn('relative h-full w-full bg-navy', className)}>
+        <video
+          ref={videoRef}
+          key={`${asset.id}-${retrySeq}`}
+          src={videoSrc}
+          poster={poster || undefined}
+          controls
+          autoPlay={Boolean(autoStart)}
+          preload={autoStart ? 'auto' : 'metadata'}
+          playsInline
+          onWaiting={() => setBuffering(true)}
+          onStalled={() => {
+            if (videoRef.current && !videoRef.current.paused) setBuffering(true)
+          }}
+          onCanPlay={() => {
+            setBuffering(false)
+            setFailed(false)
+          }}
+          onPlaying={() => {
+            setBuffering(false)
+            setFailed(false)
+          }}
+          onPause={() => setBuffering(false)}
+          onEnded={() => setBuffering(false)}
+          onError={() => {
+            setBuffering(false)
+            setFailed(true)
+          }}
+          className={cn('h-full w-full bg-navy', fitClass)}
+        />
+        {buffering && !failed && (
+          <div role="status" className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <span className="inline-flex items-center gap-2 rounded-full bg-navy/75 px-3.5 py-1.5 text-[13px] font-medium text-white">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              正在加载视频…
+            </span>
+          </div>
+        )}
+        {failed && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-navy/70 px-4 text-center text-white">
+            <span className="text-[13px] leading-5">视频加载中断</span>
+            <button
+              type="button"
+              onClick={() => {
+                setFailed(false)
+                setBuffering(true)
+                setRetrySeq((n) => n + 1)
+              }}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1.5 text-[13px] font-medium text-white hover:bg-white/25"
+            >
+              <RotateCw className="h-3.5 w-3.5" aria-hidden />
+              重新加载
+            </button>
+          </div>
+        )}
+      </div>
+    )
   }
 
   if (state === 'ready' && src) {

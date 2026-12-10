@@ -120,6 +120,7 @@ function PublicationRow({ pub, run, busy }: { pub: Publication; run: ReturnType<
         </span>
       </div>
 
+      {pub.state === 'scheduled' && pub.wait_reason && <p className="mt-1.5 text-[13px] leading-5 text-sun-deep">{pub.wait_reason}</p>}
       {pub.state === 'failed' && <p className="mt-1.5 text-[13px] leading-5 text-danger-deep">{friendlyError(pub.error_code, pub.error, '没发出去，可以点下面的「再发一次」')}</p>}
       {pub.state === 'uncertain' && (
         <p className="mt-1.5 text-[13px] leading-5 text-danger-deep">
@@ -185,7 +186,17 @@ function PublicationRow({ pub, run, busy }: { pub: Publication; run: ReturnType<
             <Button size="sm" variant="outline" onClick={() => setEditingTime(true)}>
               改时间
             </Button>
-            <Button size="sm" variant="outline" loading={busy === key('now')} onClick={() => void run(key('now'), () => api.post(`/publications/${pub.id}/now`), '已改成现在发')}>
+            <Button
+              size="sm"
+              variant="outline"
+              loading={busy === key('now')}
+              onClick={async () => {
+                const res = await run(key('now'), () => api.post<Publication>(`/publications/${pub.id}/now`))
+                if (!res) return
+                if (res.wait_reason) toast(`已改为现在发，但${res.wait_reason}`, 'info')
+                else toast.success('已改成现在发，一两分钟内会开始')
+              }}
+            >
               现在发
             </Button>
           </>

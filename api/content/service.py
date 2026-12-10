@@ -192,6 +192,8 @@ def shot_asset_id(shot: dict[str, Any]) -> int | None:
 
 def publication_out(db: Session, row: Publication, *, item: ContentItem | None = None, cover: Asset | None = None) -> dict[str, Any]:
     """契约的 Publication，带上账号和内容的摘要（日历、发布记录列表不用再各查一遍）。"""
+    from .publishing import publish_wait_reason
+
     item = item or db.get(ContentItem, row.content_id)
     if cover is None and item is not None and item.cover_asset_id:
         cover = _assets_by_id(db, [item.cover_asset_id]).get(item.cover_asset_id)
@@ -207,6 +209,7 @@ def publication_out(db: Session, row: Publication, *, item: ContentItem | None =
         "url": row.url,
         "error_code": row.error_code,
         "error": row.error,
+        "wait_reason": publish_wait_reason(db, row),
         "artifact_id": row.artifact_id,
         "content": {
             "id": row.content_id,
