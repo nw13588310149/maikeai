@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Sequence
 
 from sqlalchemy import select
@@ -245,6 +245,7 @@ def content_out(db: Session, item: ContentItem) -> dict[str, Any]:
         "declare_ai": bool(item.declare_ai),
         "error": item.error,
         "topic_id": item.topic_id,
+        "platforms": platforms_of(item, publications),
         "publications": [publication_out(db, row, item=item, cover=cover) for row in publications],
         "created_at": iso(item.created_at),
         "updated_at": iso(item.updated_at),
@@ -254,6 +255,18 @@ def content_out(db: Session, item: ContentItem) -> dict[str, Any]:
 def contents_out(db: Session, items: Sequence[ContentItem]) -> list[dict[str, Any]]:
     """批量转换内容。"""
     return [content_out(db, item) for item in items]
+
+
+def platforms_of(item: ContentItem, publications: Sequence[Publication]) -> list[str]:
+    """这条内容属于哪些平台：做的时候选的目标平台（brief.platforms），加上实际排过、发过的平台（取消的不算）。"""
+    out: list[str] = []
+    for code in (item.brief or {}).get("platforms") or ():
+        if isinstance(code, str) and code and code not in out:
+            out.append(code)
+    for row in publications:
+        if row.state != consts.PUB_CANCELLED and row.platform not in out:
+            out.append(row.platform)
+    return out
 
 
 def stage_of(db: Session, item: ContentItem) -> str:
@@ -496,6 +509,44 @@ def approve_item(
     item.approved_by = user_id
     item.approved_at = utcnow()
     schedule_item(db, item, scheduled_at=scheduled_at, account_ids=account_ids)
+    db.flush()
+    return item
+
+
+def publish_item(
+    db: Session,
+    item: ContentItem,
+    *,
+    account_ids: Sequence[int],
+    user_id: int | None = None,
+    scheduled_at: datetime | None = None,
+) -> ContentItem:
+    """把内容发到指定账号：待确认的先确认再排；已确认（含已经发过别的平台）的给新账号补排。
+
+    `scheduled_at` 为空时按排期时段找最近的空档；早于现在的按现在算。已经在某个账号上排着或发过的跳过，
+    一个新的都没排上时报错，免得用户以为又发了一次。
+    """
+    from .scheduling import schedule_item
+
+    if not account_ids:
+        raise AppError("先选一个要发的账号", code="account_required")
+    now = utcnow().replace(microsecond=0)
+    if scheduled_at is not None and scheduled_at < now:
+        scheduled_at = now
+    if scheduled_at is not None and scheduled_at > now + timedelta(days=30):
+        raise AppError("定时最多排到 30 天以内", code="invalid_time")
+    if item.status == consts.CONTENT_DRAFT:
+        before = set(db.scalars(select(Publication.id).where(Publication.content_id == item.id)).all())
+        approve_item(db, item, user_id=user_id, scheduled_at=scheduled_at, account_ids=account_ids)
+        created = [pid for pid in db.scalars(select(Publication.id).where(Publication.content_id == item.id)).all() if pid not in before]
+    elif item.status == consts.CONTENT_APPROVED:
+        if _has_block(item.check_result):
+            raise AppError("文案里有不能发的内容，改掉之后再发", code="content_check_failed")
+        created = [row.id for row in schedule_item(db, item, scheduled_at=scheduled_at, account_ids=account_ids)]
+    else:
+        raise AppError("这条内容现在不能发布，等它做好、你确认后再发", code="invalid_state")
+    if not created:
+        raise AppError("选的账号上已经排过或发过这条了", code="already_scheduled", status=409)
     db.flush()
     return item
 

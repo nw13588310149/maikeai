@@ -18,7 +18,7 @@ from .studio_helpers import content_row, image_bytes, make_content, merchant, ru
 
 CONTENT_KEYS = {
     "id", "format", "origin", "status", "stage", "title", "body", "hashtags", "cover", "images", "video", "script",
-    "progress", "check", "declare_ai", "error", "topic_id", "publications", "created_at", "updated_at",
+    "progress", "check", "declare_ai", "error", "topic_id", "platforms", "publications", "created_at", "updated_at",
 }
 ASSET_REF_KEYS = {"id", "kind", "source", "url", "thumb_url", "width", "height", "duration_ms"}
 PUBLICATION_KEYS = {

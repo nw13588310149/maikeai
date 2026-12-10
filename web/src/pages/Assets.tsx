@@ -1,4 +1,4 @@
-import { AudioLines, BookmarkPlus, FileImage, FilePlus2, FileVideo, Loader2, Play, RotateCcw, Search, Sparkles, Trash2, Upload, Wand2, X } from 'lucide-react'
+import { AudioLines, BookmarkPlus, Check, CheckSquare, FileImage, FilePlus2, FileVideo, Loader2, Play, RotateCcw, Search, Sparkles, Trash2, Upload, Wand2, X } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
@@ -138,12 +138,49 @@ function AssetThumb({ asset }: { asset: Asset }) {
   )
 }
 
-function AssetCard({ asset, onOpen }: { asset: Asset; onOpen: () => void }) {
+function AssetCard({
+  asset,
+  onOpen,
+  selecting = false,
+  checked = false,
+  onToggle,
+}: {
+  asset: Asset
+  onOpen: () => void
+  /** 多选模式：点卡片是勾选，不是打开详情 */
+  selecting?: boolean
+  checked?: boolean
+  onToggle?: () => void
+}) {
   const duration = durationLabel(asset.duration_ms)
+  const selectable = canMakeContent(asset)
   return (
-    <button type="button" onClick={onOpen} className="group min-w-0 cursor-pointer text-left">
-      <div className="relative aspect-square overflow-hidden rounded-2xl border border-mist bg-ground transition-colors group-hover:border-mist-3">
+    <button
+      type="button"
+      onClick={selecting ? onToggle : onOpen}
+      disabled={selecting && !selectable}
+      aria-pressed={selecting ? checked : undefined}
+      title={selecting && !selectable ? '音频和还在识别的素材不能直接做成内容' : undefined}
+      className={cn('group min-w-0 cursor-pointer text-left disabled:cursor-not-allowed disabled:opacity-50')}
+    >
+      <div
+        className={cn(
+          'relative aspect-square overflow-hidden rounded-2xl border bg-ground transition-colors',
+          checked ? 'border-brand ring-2 ring-brand' : 'border-mist group-hover:border-mist-3',
+        )}
+      >
         <AssetThumb asset={asset} />
+        {selecting && selectable && (
+          <span
+            className={cn(
+              'absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border-2 text-[12px] font-bold',
+              checked ? 'border-brand bg-brand text-white' : 'border-white bg-navy/30 text-transparent',
+            )}
+            aria-hidden
+          >
+            <Check className="h-3.5 w-3.5" />
+          </span>
+        )}
         {asset.kind === 'video' && (
           <span className="pointer-events-none absolute left-1/2 top-1/2 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-navy/70 text-white">
             <Play className="h-4 w-4" aria-hidden />
@@ -624,6 +661,32 @@ export default function Assets() {
   // 用素材做内容：先开做内容的弹窗（素材预先选好），提交后打开新内容的详情看制作进度
   const [making, setMaking] = useState<ContentPreset | null>(null)
   const [madeId, setMadeId] = useState<number | null>(null)
+  /** 多选做内容：勾了哪些素材（按勾选顺序） */
+  const [selecting, setSelecting] = useState(false)
+  const [checked, setChecked] = useState<Asset[]>([])
+  const toggleChecked = (asset: Asset) =>
+    setChecked((cur) => {
+      if (cur.some((a) => a.id === asset.id)) return cur.filter((a) => a.id !== asset.id)
+      if (cur.length >= 9) {
+        toast('一条内容最多用 9 个素材')
+        return cur
+      }
+      return [...cur, asset]
+    })
+  const stopSelecting = () => {
+    setSelecting(false)
+    setChecked([])
+  }
+  /** 勾选的素材做成什么：只有一段视频就直接用它；全是图片做图文；有图有视频做混剪 */
+  const makeFromChecked = (platforms?: string[]) => {
+    if (!checked.length) return
+    const videos = checked.filter((a) => a.kind === 'video')
+    const topic = presetTopic(checked[0])
+    if (videos.length === 1 && checked.length === 1) setMaking({ topic, video: videos[0], platforms })
+    else if (!videos.length) setMaking({ topic, images: checked, platforms })
+    else setMaking({ topic, mix: checked, platforms })
+    stopSelecting()
+  }
   const inputRef = useRef<HTMLInputElement>(null)
   const controllers = useRef(new Map<string, AbortController>())
   const started = useRef(new Set<string>())
@@ -811,7 +874,14 @@ export default function Assets() {
       <>
         <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4">
           {items.map((asset) => (
-            <AssetCard key={asset.id} asset={asset} onOpen={() => setSelectedId(asset.id)} />
+            <AssetCard
+              key={asset.id}
+              asset={asset}
+              onOpen={() => setSelectedId(asset.id)}
+              selecting={selecting}
+              checked={checked.some((a) => a.id === asset.id)}
+              onToggle={() => toggleChecked(asset)}
+            />
           ))}
         </div>
         {pagesQ.hasNextPage && (
@@ -830,12 +900,22 @@ export default function Assets() {
     <div>
       <PageHeader
         title="素材"
-        subtitle="把店里拍的照片和视频放进来，创作会优先用它们。"
+        subtitle="把店里拍的照片和视频放进来。勾几张，马上就能做成一条小红书或抖音。"
         actions={
           <>
-            <LinkButton to={studioPath()} variant="secondary" icon={<Sparkles className="h-4 w-4" />}>
+            <LinkButton to={studioPath()} variant="outline" icon={<Sparkles className="h-4 w-4" />}>
               AI 生成
             </LinkButton>
+            {!draftMode && items.length > 0 && (
+              <Button
+                variant={selecting ? 'outline' : 'secondary'}
+                icon={<CheckSquare className="h-4 w-4" />}
+                aria-pressed={selecting}
+                onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
+              >
+                {selecting ? '取消选择' : '选素材做内容'}
+              </Button>
+            )}
             <Button icon={<Upload className="h-4 w-4" />} onClick={pick}>
               上传
             </Button>
@@ -941,6 +1021,27 @@ export default function Assets() {
       <div className="mt-5">
         {draftMode ? <DraftsView items={draftItems} loading={draftsQ.isLoading} error={draftsQ.error} onRetry={() => void draftsQ.refetch()} onOpen={setSelectedId} /> : body}
       </div>
+
+      {selecting && (
+        <div className="sticky bottom-4 z-sticky mt-6 flex flex-wrap items-center gap-3 rounded-2xl bg-navy px-4 py-3 text-white shadow-float-sm" role="region" aria-label="选好的素材">
+          <p className="min-w-0 flex-1 basis-[200px] text-[14px] leading-[22px]">
+            {checked.length
+              ? `已选 ${checked.length} 个${checked.some((a) => a.kind === 'video') && checked.some((a) => a.kind === 'image') ? '，会剪成一段视频' : checked.every((a) => a.kind === 'video') ? (checked.length === 1 ? '，直接用这段视频' : '，会剪成一段视频') : '，会做成图文'}`
+              : '点素材勾选，最多 9 个'}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" disabled={!checked.length} onClick={() => makeFromChecked(['xhs'])}>
+              做成小红书
+            </Button>
+            <Button size="sm" variant="secondary" disabled={!checked.length} onClick={() => makeFromChecked(['douyin'])}>
+              做成抖音
+            </Button>
+            <Button size="sm" variant="ghost" className="text-white hover:bg-white/10" onClick={stopSelecting}>
+              取消
+            </Button>
+          </div>
+        </div>
+      )}
 
       <AssetDrawer
         asset={selected}

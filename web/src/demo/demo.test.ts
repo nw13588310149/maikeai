@@ -101,7 +101,7 @@ describe('助手搭建团队', () => {
 describe('各阶段的读接口', () => {
   const GETS = [
     '/site', '/me', '/workspace', '/overview', '/usage', '/plans', '/messages', '/messages/unread-count', '/me/sessions',
-    '/assistant', '/team', '/checklist', '/workflow/revisions', '/topics', '/contents', '/contents/counts', '/publications',
+    '/assistant', '/team', '/checklist', '/workflow/revisions', '/topics', '/contents', '/contents/counts', '/contents/platforms', '/contents?platform=none', '/publications',
     '/assets', '/assets/usage', '/report', '/report/recent?days=7', '/platforms', '/accounts', '/runners', '/runners/download',
     '/leads', '/actions?state=draft', '/actions?state=sent', '/blacklist', '/campaigns', '/products', '/orders', '/wallet', '/agent',
     // 契约第 25–28 节
@@ -144,6 +144,45 @@ describe('内容删除与配图移除', () => {
     expect(deleted.data).toEqual({ ok: true })
     const again = (await call('GET', '/contents')).data as { items: Content[] }
     expect(again.items.some((c) => c.id === detail.id)).toBe(false)
+  })
+})
+
+describe('按平台做内容、选账号发布', () => {
+  it('做的时候选平台，内容页能按平台筛', async () => {
+    await buildStage('published')
+    const made = (await call('POST', '/contents', { topic: '周末新品试吃', platforms: ['douyin', 'douyin'] })).data as Content
+    expect(made.platforms).toEqual(['douyin'])
+    const ids = async (q: string) => ((await call('GET', `/contents?${q}`)).data as { items: Content[] }).items.map((c) => c.id)
+    expect(await ids('platform=douyin')).toContain(made.id)
+    expect(await ids('platform=xhs')).not.toContain(made.id)
+    expect(await ids('platform=none')).not.toContain(made.id)
+    const tabs = (await call('GET', '/contents/platforms')).data as Record<string, number>
+    expect(tabs.douyin).toBeGreaterThanOrEqual(1)
+    expect(tabs.all).toBeGreaterThanOrEqual(tabs.douyin)
+    expect((await call('POST', '/contents', { topic: '乱选平台', platforms: ['nope'] })).status).toBe(400)
+    // 还在做的不能发
+    expect((await call('POST', `/contents/${made.id}/publish`, { account_ids: [1] })).status).toBe(400)
+  })
+
+  it('待确认的定时发，发过的不能在同一个账号上重复发', async () => {
+    await buildStage('published')
+    const list = ((await call('GET', '/contents')).data as { items: Content[] }).items
+    const sent = list.find((c) => c.publications.some((p) => p.state !== 'cancelled'))!
+    const accountId = sent.publications[0].account.id
+    expect((await call('POST', `/contents/${sent.id}/publish`, { account_ids: [] })).status).toBe(400)
+    expect((await call('POST', `/contents/${sent.id}/publish`, { account_ids: [accountId] })).status).toBe(409)
+
+    const draft = list.find((c) => c.status === 'draft' && c.check?.ok !== false)
+    expect(draft).toBeTruthy()
+    const at = new Date(Date.now() + 2 * 3600_000)
+    const r = await call('POST', `/contents/${draft!.id}/publish`, { account_ids: [accountId], scheduled_at: at.toISOString() })
+    expect(r.status).toBe(200)
+    const after = r.data as Content
+    expect(after.status).toBe('approved')
+    const pub = after.publications.find((p) => p.account.id === accountId)!
+    expect(Date.parse(pub.scheduled_at!)).toBe(at.getTime())
+    expect(after.platforms).toContain(pub.platform)
+    expect((await call('POST', `/contents/${draft!.id}/publish`, { account_ids: [accountId], scheduled_at: new Date(Date.now() + 40 * 86400_000).toISOString() })).status).toBe(400)
   })
 })
 

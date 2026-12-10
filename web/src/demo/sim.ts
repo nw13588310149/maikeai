@@ -90,6 +90,7 @@ export interface NewContent {
   origin: ContentRec['origin']
   instruction?: string
   asset_ids?: number[]
+  platforms?: string[]
 }
 
 export function createContent(d: DemoDB, init: NewContent): ContentRec {
@@ -115,6 +116,7 @@ export function createContent(d: DemoDB, init: NewContent): ContentRec {
     pillar: init.pillar ?? '',
     instruction: init.instruction ?? '',
     asset_ids: init.asset_ids ?? [],
+    platforms: init.platforms ?? [],
     gen: null,
     approved_at: null,
     produced_at: null,

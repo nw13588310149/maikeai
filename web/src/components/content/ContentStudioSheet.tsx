@@ -18,7 +18,7 @@ import { Sheet } from '@/components/ui/overlay'
 import { toast } from '@/components/ui/feedback'
 import { ApiError, api, mediaUrl } from '@/lib/api'
 import { studioPath } from '@/lib/gen'
-import { showApiError } from '@/lib/queries'
+import { showApiError, usePlatforms } from '@/lib/queries'
 import type { AssetRef, Content, ContentFormat } from '@/lib/studio'
 import { useAssets } from '@/lib/studioQueries'
 
@@ -39,6 +39,22 @@ export interface ContentPreset {
   images?: AssetRef[]
   /** 直接用这段视频做一条内容 */
   video?: AssetRef | null
+  /** 从素材库多选来的、图片和视频都有：做成混剪 */
+  mix?: AssetRef[]
+  /** 预先选好的目标平台 */
+  platforms?: string[]
+}
+
+/** 做内容时能选的目标平台；演示平台只在后端返回它时出现 */
+const TARGET_PLATFORMS: { code: string; name: string; hint: string; format: ContentFormat }[] = [
+  { code: 'xhs', name: '小红书', hint: '图文笔记为主，3:4 竖图', format: 'image_text' },
+  { code: 'douyin', name: '抖音', hint: '竖屏短视频为主', format: 'mix_cut' },
+]
+
+/** 选了平台之后默认做成什么：只选抖音做视频，其余做图文 */
+export function formatForPlatforms(codes: string[], hasVideoAssets: boolean): ContentFormat {
+  if (codes.length === 1 && codes[0] === 'douyin') return hasVideoAssets ? 'mix_cut' : 'ai_video'
+  return 'image_text'
 }
 
 const MAX_PICKED = 9
@@ -151,7 +167,31 @@ export default function ContentStudioSheet({
   const [imageCount, setImageCount] = useState(3)
   const [videoSeconds, setVideoSeconds] = useState(30)
   const [shotCount, setShotCount] = useState(6)
+  const [targets, setTargets] = useState<string[]>([])
+  /** 商家自己点过「做成什么样」之后，换平台不再自动改形式 */
+  const [formatTouched, setFormatTouched] = useState(false)
+  const { data: platformList } = usePlatforms()
   const { data: assets, isLoading: assetsLoading } = useAssets({ source, size: 30 }, open && !video)
+  const targetOptions = useMemo(() => {
+    const list = [...TARGET_PLATFORMS]
+    const fake = platformList?.find((p) => p.code === 'fake')
+    if (fake) list.push({ code: 'fake', name: fake.name || '演示平台', hint: '演示用，不会真的发出去', format: 'image_text' })
+    return list
+  }, [platformList])
+  const hasVideoAssets = (assets?.items ?? []).some((a) => a.kind === 'video' && a.status === 'ready')
+
+  const toggleTarget = (code: string) => {
+    const next = targets.includes(code) ? targets.filter((c) => c !== code) : [...targets, code]
+    setTargets(next)
+    if (!formatTouched && !video && next.length) {
+      const f = formatForPlatforms(next, hasVideoAssets)
+      if (f !== format) {
+        setFormat(f)
+        setPicked((cur) => (f === 'image_text' ? cur.filter((id) => (assets?.items ?? []).find((a) => a.id === id)?.kind !== 'video') : cur))
+        setAspectRatio(f === 'image_text' ? '3:4' : '9:16')
+      }
+    }
+  }
 
   const usableAssets = useMemo(
     () =>
@@ -165,20 +205,29 @@ export default function ContentStudioSheet({
   useEffect(() => {
     if (!open) return
     const images = (preset?.images ?? []).slice(0, MAX_PICKED)
+    const mix = (preset?.mix ?? []).slice(0, MAX_PICKED)
     setVideo(preset?.video ?? null)
-    setCarried(images)
+    setCarried(mix.length ? mix : images)
+    setTargets(preset?.platforms ?? [])
+    setFormatTouched(!!(preset?.video || mix.length))
     if (preset?.video) {
       setFormat(preset.video.source === 'ai' ? 'ai_video' : 'mix_cut')
       setPicked([])
+    } else if (mix.length) {
+      setFormat('mix_cut')
+      setAspectRatio('9:16')
+      setPicked(mix.map((a) => a.id))
+      setSource('upload')
     } else if (images.length) {
       setFormat('image_text')
       setAspectRatio('3:4')
       setPicked(images.map((a) => a.id))
-      setSource('ai')
+      // 从素材页勾来的多半是自己上传的，从生成工作台来的是 AI 生成的：切到这些图所在的那一栏
+      setSource(images.every((a) => a.source === 'upload') ? 'upload' : 'ai')
     }
     if (preset?.topic) setTopic((current) => current || preset.topic!.slice(0, 120))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, preset?.video?.id, (preset?.images ?? []).map((a) => a.id).join(',')])
+  }, [open, preset?.video?.id, (preset?.images ?? []).map((a) => a.id).join(','), (preset?.mix ?? []).map((a) => a.id).join(',')])
 
   // 从生成工作台回来：填回走之前的内容，素材切到「AI 生成的」，刚存进素材库的图在那里
   useEffect(() => {
@@ -200,6 +249,7 @@ export default function ContentStudioSheet({
 
   const changeFormat = (next: ContentFormat) => {
     if (next === format) return
+    setFormatTouched(true)
     setFormat(next)
     // 换了形式，之前挑的素材不一定还合适，清掉重新挑
     setPicked([])
@@ -228,6 +278,8 @@ export default function ContentStudioSheet({
     setVideo(null)
     setTopicError('')
     setAdvanced(false)
+    setTargets([])
+    setFormatTouched(false)
   }
 
   const create = async () => {
@@ -241,12 +293,13 @@ export default function ContentStudioSheet({
       const res = await api.post<Content>(
         '/contents',
         video
-          ? { format, topic: title, brief: brief.trim() || undefined, video_asset_id: video.id }
+          ? { format, topic: title, brief: brief.trim() || undefined, video_asset_id: video.id, platforms: targets.length ? targets : undefined }
           : {
               format,
               topic: title,
               brief: buildBrief({ brief, aiPrompt, format, advanced, aspectRatio, imageCount, videoSeconds, shotCount }),
               asset_ids: picked.length ? picked : undefined,
+              platforms: targets.length ? targets : undefined,
             },
       )
       if (res.status === 'generating') toast.success('正在生成，做好会放进「等你拍板」')
@@ -279,26 +332,54 @@ export default function ContentStudioSheet({
     <Sheet
       open={open}
       onOpenChange={(value) => !busy && onOpenChange(value)}
-      title={video ? '用这段视频做一条内容' : '内容创作工作室'}
-      description={video ? '写上主题就行，团队来写文案、做封面。提交后会进入真实制作队列。' : '先写主题，再按需要补充要求。提交后会进入真实制作队列。'}
+      title={video ? '用这段视频做一条内容' : '做一条内容'}
+      description={video ? '选好发到哪、写上主题，团队来写文案、做封面。' : '选好发到哪、写一句想讲什么，剩下的交给团队。做好后先给你看，你点了才发。'}
       className="sm:w-[720px]"
       footer={
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-[13px] leading-5 text-navy-2" role={busy ? 'status' : undefined}>
-            {busy ? '正在生成，完成后会出现在内容列表。' : '内容会按接口返回的真实进度制作。'}
+            {busy ? '正在提交…' : targets.length ? `按${targets.map((c) => targetOptions.find((t) => t.code === c)?.name ?? c).join('、')}的习惯来写` : '没选平台也能做，发的时候再选'}
           </p>
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
               取消
             </Button>
             <Button loading={busy} onClick={() => void create()}>
-              {busy ? '正在生成' : '开始生成'}
+              {busy ? '正在提交' : '开始做'}
             </Button>
           </div>
         </div>
       }
     >
       <div className="space-y-5">
+        <section aria-labelledby="content-studio-platform">
+          <h2 id="content-studio-platform" className="text-[16px] font-bold leading-6 text-navy">
+            发到哪
+            <span className="ml-2 text-[13px] font-normal text-navy-3">可以多选</span>
+          </h2>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3" role="group" aria-label="目标平台">
+            {targetOptions.map((p) => {
+              const on = targets.includes(p.code)
+              return (
+                <button
+                  key={p.code}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => toggleTarget(p.code)}
+                  className={
+                    on
+                      ? 'pressable rounded-xl bg-brand-tint p-3 text-left ring-2 ring-brand cursor-pointer'
+                      : 'pressable rounded-xl bg-ground p-3 text-left hover:bg-ground-2 cursor-pointer'
+                  }
+                >
+                  <span className="block text-[14px] font-semibold leading-5 text-navy">{p.name}</span>
+                  <span className="mt-0.5 block text-[13px] leading-5 text-navy-2">{p.hint}</span>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+
         {video ? (
           <section className="flex items-center gap-3.5 rounded-xl bg-brand-wash p-3.5" aria-label="要用的视频">
             <span className="relative block h-[84px] w-[63px] shrink-0 overflow-hidden rounded-lg bg-ground-2">
@@ -313,9 +394,9 @@ export default function ContentStudioSheet({
         ) : (
           <section aria-labelledby="content-studio-mode">
             <h2 id="content-studio-mode" className="text-[16px] font-bold leading-6 text-navy">
-              选择创作方式
+              做成什么样
             </h2>
-            <p className="mt-1 text-[14px] leading-[22px] text-navy-2">按你手里的素材和想要的成品来选。</p>
+            <p className="mt-1 text-[14px] leading-[22px] text-navy-2">{targets.length && !formatTouched ? '已经按你选的平台挑好了，想换可以再点。' : '按你手里的素材和想要的成品来选。'}</p>
             <div className="mt-3">
               <ModeSwitch value={format} onChange={changeFormat} />
             </div>
@@ -387,10 +468,10 @@ export default function ContentStudioSheet({
             </div>
 
             {carriedShown.length > 0 && (
-              <ul className="mt-3 flex flex-wrap gap-2" aria-label="从生成工作台带来的图">
+              <ul className="mt-3 flex flex-wrap gap-2" aria-label="带过来的素材">
                 {carriedShown.map((a) => (
                   <li key={a.id} className="relative h-[84px] w-[63px] overflow-hidden rounded-lg bg-ground-2 ring-2 ring-brand">
-                    <img src={mediaUrl(a.thumb_url ?? a.url)} alt="刚生成的图" className="h-full w-full object-cover" />
+                    <img src={mediaUrl(a.thumb_url ?? a.url)} alt="选好的素材" className="h-full w-full object-cover" />
                     <button
                       type="button"
                       aria-label="不用这张"

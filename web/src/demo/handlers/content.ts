@@ -16,7 +16,7 @@ import type { AssetRec, ContentRec, DemoDB, PubRec } from '../model'
 import { on } from '../router'
 import { addPublication, approveContent, createContent, nextSlot, registerTick, startGen } from '../sim'
 import { db, getFile, nextId, putBlob, putFile } from '../store'
-import { assetDraftFilter, assetOut, contentOut, pubOut, stageOf } from '../views'
+import { assetDraftFilter, assetOut, contentOut, PLATFORMS, platformsOf, pubOut, stageOf, usableAccounts } from '../views'
 import { getStage } from '../workflow'
 import { checkPost, rewritePost } from '../writer'
 import { generationImage } from './generations'
@@ -67,6 +67,16 @@ function findPub(id: string): PubRec {
 
 const out = (c: ContentRec): Result => json(contentOut(c))
 
+/** 内容页的平台分栏：`none` 是还没定平台、也没排过任何账号的 */
+function inPlatform(d: DemoDB, c: ContentRec, platform: string | null): boolean {
+  if (!platform) return true
+  const codes = platformsOf(c, d.publications.filter((p) => p.content_id === c.id))
+  return platform === 'none' ? !codes.length : codes.includes(platform)
+}
+
+/** 还算数的发布记录（和 sim.ts 的 LIVE 一致）：这些账号上不再重复排 */
+const LIVE_PUB: PubRec['state'][] = ['scheduled', 'queued', 'publishing', 'published', 'uncertain']
+
 // ───────── 内容 ─────────
 
 on('GET', '/contents', ({ query }) => {
@@ -78,20 +88,34 @@ on('GET', '/contents', ({ query }) => {
     .filter((c) => c.status !== 'archived' && c.status !== 'rejected')
     .filter((c) => !stage || stageOf(c, d.publications.filter((p) => p.content_id === c.id)) === stage)
     .filter((c) => !format || c.format === format)
+    .filter((c) => inPlatform(d, c, query.get('platform')))
     .filter((c) => !q || c.title.includes(q) || c.body.includes(q) || c.hashtags.some((t) => t.includes(q)))
     .sort((a, b) => b.id - a.id)
   const page = paged(items, query)
   return json({ ...page, items: page.items.map((c) => contentOut(c, d)) })
 })
 
-on('GET', '/contents/counts', () => {
+on('GET', '/contents/counts', ({ query }) => {
   const d = db()
   const counts = { producing: 0, review: 0, scheduled: 0, published: 0, problem: 0 }
   for (const c of d.contents) {
-    if (c.status === 'archived' || c.status === 'rejected') continue
+    if (c.status === 'archived' || c.status === 'rejected' || !inPlatform(d, c, query.get('platform'))) continue
     counts[stageOf(c, d.publications.filter((p) => p.content_id === c.id))] += 1
   }
   return json(counts)
+})
+
+on('GET', '/contents/platforms', () => {
+  const d = db()
+  const n: Record<string, number> = { all: 0, none: 0 }
+  for (const c of d.contents) {
+    if (c.status === 'archived' || c.status === 'rejected') continue
+    n.all += 1
+    const codes = platformsOf(c, d.publications.filter((p) => p.content_id === c.id))
+    if (!codes.length) n.none += 1
+    for (const code of codes) n[code] = (n[code] ?? 0) + 1
+  }
+  return json(n)
 })
 
 on('GET', '/contents/:id', ({ params }) => out(findContent(params.id)))
@@ -105,6 +129,12 @@ on('POST', '/contents', ({ body }) => {
   const brief = body.brief
   const instruction = typeof brief === 'string' ? brief : brief && typeof brief === 'object' ? str((brief as Record<string, unknown>).instruction) : ''
   const assetIds = Array.isArray(body.asset_ids) ? (body.asset_ids as unknown[]).map((x) => num(x)).filter(Boolean) : []
+  const platforms: string[] = []
+  for (const raw of Array.isArray(body.platforms) ? (body.platforms as unknown[]) : []) {
+    const code = str(raw).trim()
+    if (!PLATFORMS.some((p) => p.code === code)) fail(400, 'invalid_platform', '选的平台不支持', { platforms: '选的平台不支持' })
+    if (!platforms.includes(code)) platforms.push(code)
+  }
   const pillar = topic?.pillar ?? (d.workflow ? getStage(d.workflow.definition, 'plan').pillars[0] : '') ?? ''
   const live = (id: number) => d.assets.find((a) => a.id === id && !a.deleted)
 
@@ -114,7 +144,7 @@ on('POST', '/contents', ({ body }) => {
     if (!video || video.kind !== 'video') fail(400, 'invalid', '这段视频不在素材库里，换一段再试', { video_asset_id: '这段视频不在素材库里' })
     const v = video!
     const videoFormat: ContentFormat = format === 'image_text' ? (v.source === 'ai' ? 'ai_video' : 'mix_cut') : format
-    const c = createContent(d, { format: videoFormat, topic: title, angle: topic?.angle, pillar, topic_id: topic?.id ?? null, origin: topic ? 'plan' : 'manual', instruction })
+    const c = createContent(d, { format: videoFormat, topic: title, angle: topic?.angle, pillar, topic_id: topic?.id ?? null, origin: topic ? 'plan' : 'manual', instruction, platforms })
     const steps = [
       { key: 'write', label: '写文案', ms: rand(2200, 3200) },
       { key: 'cover', label: '做封面', ms: rand(1000, 1600) },
@@ -129,7 +159,7 @@ on('POST', '/contents', ({ body }) => {
     return out(c)
   }
 
-  const c = createContent(d, { format, topic: title, angle: topic?.angle, pillar, topic_id: topic?.id ?? null, origin: topic ? 'plan' : 'manual', instruction, asset_ids: assetIds })
+  const c = createContent(d, { format, topic: title, angle: topic?.angle, pillar, topic_id: topic?.id ?? null, origin: topic ? 'plan' : 'manual', instruction, asset_ids: assetIds, platforms })
   // 指定的图里有 AI 生成的：记下来，配图步骤做完后由 pinPickedImages 换上去
   const aiPicked = assetIds.filter((id) => {
     const a = live(id)
@@ -226,6 +256,26 @@ on('POST', '/contents/:id/approve', ({ params, body }) => {
   if (c.check && !c.check.ok) fail(400, 'check_blocked', '内容里有不能发的词，改掉之后再通过')
   const ids = Array.isArray(body.account_ids) ? (body.account_ids as unknown[]).map((x) => num(x)) : undefined
   approveContent(d, c, ids, typeof body.scheduled_at === 'string' ? body.scheduled_at : undefined)
+  return out(c)
+})
+
+// 发到选定的账号：现在发、定时发，或者把已经确认、发过的内容再发到别的账号。规则和后端 publish_item 一样
+on('POST', '/contents/:id/publish', ({ params, body }) => {
+  const d = db()
+  const c = findContent(params.id)
+  const ids = Array.isArray(body.account_ids) ? (body.account_ids as unknown[]).map((x) => num(x)).filter(Boolean) : []
+  if (!ids.length) fail(400, 'account_required', '先选一个要发的账号')
+  const now = Date.now()
+  let at = typeof body.scheduled_at === 'string' ? Date.parse(body.scheduled_at) : NaN
+  if (!Number.isNaN(at) && at < now) at = now
+  if (!Number.isNaN(at) && at > now + 30 * DAY) fail(400, 'invalid_time', '定时最多排到 30 天以内')
+  if (c.status !== 'draft' && c.status !== 'approved') fail(400, 'invalid_state', '这条内容现在不能发布，等它做好、你确认后再发')
+  if (c.check && !c.check.ok) fail(400, 'content_check_failed', '文案里有不能发的内容，改掉之后再发')
+  const fresh = usableAccounts(d).filter((a) => ids.includes(a.id) && !d.publications.some((p) => p.content_id === c.id && p.account_id === a.id && LIVE_PUB.includes(p.state)))
+  if (!fresh.length) fail(409, 'already_scheduled', '选的账号上已经排过或发过这条了')
+  const approvedAt = c.status === 'approved' ? c.approved_at : null
+  approveContent(d, c, fresh.map((a) => a.id), Number.isNaN(at) ? undefined : iso(at))
+  if (approvedAt) c.approved_at = approvedAt
   return out(c)
 })
 

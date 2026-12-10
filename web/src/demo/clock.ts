@@ -43,6 +43,11 @@ export function weekdayName(day: string): string {
 }
 
 /** 这一周（周一到周日）的起止日期 */
+/** 策划数选题的窗口：今天起 7 天（和后端 consts.PLAN_WINDOW_DAYS、flow/team.py 一样），不是自然周 */
+export function planWindow(day: string = bjDay()): [string, string] {
+  return [day, addDays(day, 6)]
+}
+
 export function weekRange(day: string = bjDay()): [string, string] {
   const wd = new Date(`${day}T00:00:00Z`).getUTCDay()
   const monday = addDays(day, -((wd + 6) % 7))

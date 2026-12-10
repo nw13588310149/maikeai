@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -33,7 +34,8 @@ from .publishing import cancel_publication, reschedule_publication, resolve_publ
 from .report import day_report, recent_reports
 from .gen_routes import router as gen_router
 from .runner_routes import router as runner_router
-from .service import _COVER_UNSET, approve_item, archive_item, content_out, counts, create_item, get_item, publication_out, regenerate, reject_item, rewrite_text, set_script, stage_of, update_item
+from ..mk import consts as mk_consts
+from .service import _COVER_UNSET, approve_item, archive_item, content_out, counts, create_item, get_item, platforms_of, publication_out, publish_item, regenerate, reject_item, rewrite_text, set_script, stage_of, update_item
 
 router = APIRouter(prefix="/api/v1", tags=["content"])
 
@@ -47,6 +49,14 @@ class ContentIn(BaseModel):
     topic_id: int | None = None
     asset_ids: list[int] = Field(default_factory=list, max_length=20)
     video_asset_id: int | None = None
+    # 打算发到哪些平台（平台代码），会按平台的习惯写文案，内容页也按它分组；可以不给
+    platforms: list[str] = Field(default_factory=list, max_length=8)
+
+
+class PublishIn(BaseModel):
+    account_ids: list[int] = Field(min_length=1, max_length=50)
+    # 不给按排期时段排到最近的空档；给了就在这个时间发（早于现在的按现在算）
+    scheduled_at: datetime | None = None
 
 
 class ContentEditIn(BaseModel):
@@ -115,10 +125,42 @@ def _publication(db: Session, ws_id: int, publication_id: int) -> Publication:
 # ───────── 内容 ─────────
 
 
+PLATFORM_NONE = "none"  # 内容页「还没定平台」那一栏
+
+
+def _platform_rows(db: Session, rows: Sequence[ContentItem], platform: str | None) -> list[ContentItem]:
+    """按平台筛：`none` 是没选目标平台、也没排过任何账号的。"""
+    if not platform:
+        return list(rows)
+    ids = [row.id for row in rows]
+    pubs: dict[int, list[Publication]] = {}
+    if ids:
+        for pub in db.scalars(select(Publication).where(Publication.content_id.in_(ids))).all():
+            pubs.setdefault(pub.content_id, []).append(pub)
+    out = []
+    for row in rows:
+        codes = platforms_of(row, pubs.get(row.id, ()))
+        if (platform == PLATFORM_NONE and not codes) or platform in codes:
+            out.append(row)
+    return out
+
+
+def _clean_platforms(values: Sequence[str]) -> list[str]:
+    out: list[str] = []
+    for raw in values:
+        code = str(raw or "").strip()
+        if code not in mk_consts.PLATFORM_NAMES:
+            raise AppError("选的平台不支持", code="invalid_platform", fields={"platforms": "选的平台不支持"})
+        if code not in out:
+            out.append(code)
+    return out
+
+
 @router.get("/contents")
 def list_contents(
     stage: str | None = None,
     format: str | None = None,
+    platform: str | None = None,
     q: str | None = None,
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
@@ -132,6 +174,7 @@ def list_contents(
     needle = (q or "").strip().lower()
     if needle:
         rows = [row for row in rows if needle in f"{row.title} {row.body} {' '.join(row.hashtags or [])}".lower()]
+    rows = _platform_rows(db, rows, platform)
     if stage:
         # 栏位要结合发布记录算，只能逐条看；一个工作区的内容是几百条的量级
         rows = [row for row in rows if stage_of(db, row) == stage]
@@ -140,8 +183,35 @@ def list_contents(
 
 
 @router.get("/contents/counts")
-def content_counts(ws: Workspace = Depends(current_workspace), db: Session = Depends(get_db)) -> dict[str, int]:
-    return counts(db, ws.id)
+def content_counts(
+    platform: str | None = None, ws: Workspace = Depends(current_workspace), db: Session = Depends(get_db)
+) -> dict[str, int]:
+    if not platform:
+        return counts(db, ws.id)
+    rows = db.scalars(select(ContentItem).where(ContentItem.workspace_id == ws.id, ContentItem.status != consts.CONTENT_ARCHIVED)).all()
+    out = {key: 0 for key in consts.BOARD_STAGES}
+    for row in _platform_rows(db, rows, platform):
+        out[stage_of(db, row)] += 1
+    return out
+
+
+@router.get("/contents/platforms")
+def content_platform_counts(ws: Workspace = Depends(current_workspace), db: Session = Depends(get_db)) -> dict[str, int]:
+    """内容页的平台分栏：每个平台有几条，`none` 是还没定平台的，`all` 是全部。"""
+    rows = db.scalars(select(ContentItem).where(ContentItem.workspace_id == ws.id, ContentItem.status != consts.CONTENT_ARCHIVED)).all()
+    pubs: dict[int, list[Publication]] = {}
+    ids = [row.id for row in rows]
+    if ids:
+        for pub in db.scalars(select(Publication).where(Publication.content_id.in_(ids))).all():
+            pubs.setdefault(pub.content_id, []).append(pub)
+    out: dict[str, int] = {"all": len(rows), PLATFORM_NONE: 0}
+    for row in rows:
+        codes = platforms_of(row, pubs.get(row.id, ()))
+        if not codes:
+            out[PLATFORM_NONE] += 1
+        for code in codes:
+            out[code] = out.get(code, 0) + 1
+    return out
 
 
 @router.get("/contents/{content_id}")
@@ -159,6 +229,12 @@ def create_content(body: ContentIn, ws: Workspace = Depends(current_workspace), 
             raise NotFound("选题不存在")
         if topic.status == flow_consts.TOPIC_USED:
             raise AppError("这个选题已经做成内容了", code="topic_used", status=409)
+    targets = _clean_platforms(body.platforms)
+    instruction = body.brief
+    if targets:
+        names = "、".join(mk_consts.PLATFORM_NAMES[code] for code in targets)
+        note = f"这条要发到{names}，标题、正文和话题按{names}的习惯写。"
+        instruction = f"{note}\n{instruction}" if instruction else note
     item = create_item(
         db,
         ws.id,
@@ -167,12 +243,14 @@ def create_content(body: ContentIn, ws: Workspace = Depends(current_workspace), 
         topic=body.topic or (topic.title if topic else ""),
         angle=body.angle or (topic.angle if topic else ""),
         pillar=body.pillar or (topic.pillar if topic else ""),
-        instruction=body.brief,
+        instruction=instruction[:1000],
         topic_id=body.topic_id,
         asset_ids=body.asset_ids,
         video_asset_id=body.video_asset_id,
         user_id=user.id,
     )
+    if targets:
+        item.brief = {**(item.brief or {}), "platforms": targets}
     if topic is not None:
         topic.status = flow_consts.TOPIC_USED
         topic.content_id = item.id
@@ -232,6 +310,21 @@ def approve_content(content_id: int, body: ApproveIn | None = None, ws: Workspac
         user_id=user.id,
         scheduled_at=_naive_utc(body.scheduled_at) if body.scheduled_at else None,
         account_ids=body.account_ids,
+    )
+    db.commit()
+    return content_out(db, item)
+
+
+@router.post("/contents/{content_id}/publish")
+def publish_content(content_id: int, body: PublishIn, ws: Workspace = Depends(current_workspace), user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """发到选定的账号：现在发、定时发，或者给已经发过的内容再发到别的平台。"""
+    require_active(db, ws)
+    item = publish_item(
+        db,
+        get_item(db, ws.id, content_id),
+        account_ids=body.account_ids,
+        user_id=user.id,
+        scheduled_at=_naive_utc(body.scheduled_at) if body.scheduled_at else None,
     )
     db.commit()
     return content_out(db, item)

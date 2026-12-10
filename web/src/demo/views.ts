@@ -15,7 +15,7 @@ import type {
   Workflow,
 } from '../lib/studio'
 import type { Account, AccountDetail, AccountLoginJob, Campaign, Lead, LoginStage, OutreachAction, PlatformInfo, Runner, Workspace } from '../lib/types'
-import { bjDay, dayOf, weekRange, weekdayName, whenText } from './clock'
+import { bjDay, dayOf, planWindow, weekdayName, whenText } from './clock'
 import type { AccountRec, ActionRec, AssetRec, CampaignRec, ContentRec, DemoDB, LeadRec, LoginRec, PubRec, RunnerRec, SessionRec } from './model'
 import { demoCurrentJob } from './live'
 import { db } from './store'
@@ -141,6 +141,13 @@ export function stageOf(c: ContentRec, pubs: PubRec[]): ContentStage {
   return 'scheduled'
 }
 
+/** 这条内容属于哪些平台：做的时候选的，加上排过、发过的（取消的不算）。和后端 platforms_of 一样 */
+export function platformsOf(c: ContentRec, pubs: PubRec[]): string[] {
+  const out = [...(c.platforms ?? [])]
+  for (const p of pubs) if (p.state !== 'cancelled' && !out.includes(p.platform)) out.push(p.platform)
+  return out
+}
+
 export function contentOut(c: ContentRec, d: DemoDB = db()): Content {
   const pubs = d.publications.filter((p) => p.content_id === c.id)
   const find = (id: number | null) => (id ? d.assets.find((a) => a.id === id) : undefined)
@@ -175,6 +182,7 @@ export function contentOut(c: ContentRec, d: DemoDB = db()): Content {
     declare_ai: c.declare_ai,
     error: c.error,
     topic_id: c.topic_id,
+    platforms: platformsOf(c, pubs),
     publications: pubs.map((p) => pubOut(p, d)),
     ...(flowNotes.length ? { flow_notes: flowNotes } : {}),
     created_at: c.created_at,
@@ -461,7 +469,7 @@ export function teamOut(d: DemoDB = db()): Team {
   const review = getStage(def, 'review')
   const publish = getStage(def, 'publish')
   const engage = getStage(def, 'engage')
-  const [ws, we] = weekRange(today)
+  const [ws, we] = planWindow(today)
   const weekTopics = d.topics.filter((t) => t.planned_date >= ws && t.planned_date <= we && t.status !== 'skipped')
   const nextTopic = d.topics.filter((t) => t.status === 'planned' && t.planned_date >= today).sort((a, b) => a.planned_date.localeCompare(b.planned_date))[0]
   const live = d.contents.filter((c) => c.status !== 'archived')

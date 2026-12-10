@@ -51,7 +51,7 @@ import {
   type Stage,
   type WorkflowDefinition,
 } from '../lib/studio'
-import { bjDay, bjTime, dayOf, timing, weekRange, whenText } from './clock'
+import { bjDay, bjTime, dayOf, planWindow, timing, whenText } from './clock'
 import type { ContentRec, DemoDB, StageKey } from './model'
 import { usableAccounts } from './views'
 import { checkText } from './writer'
@@ -686,7 +686,7 @@ function systemRuns(d: DemoDB): Record<string, NodeRun> {
   const live = d.contents.filter((c) => c.status !== 'archived')
 
   // 策划：本周排了几个选题
-  const [ws, we] = weekRange(today)
+  const [ws, we] = planWindow(today)
   const weekTopics = d.topics.filter((t) => t.planned_date >= ws && t.planned_date <= we && t.status !== 'skipped')
   if (weekTopics.length) out['planner.topics'] = { line: `本周排了 ${weekTopics.length} 个选题` }
 

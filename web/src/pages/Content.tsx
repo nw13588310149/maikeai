@@ -49,7 +49,8 @@ import {
   type Publication,
   type Topic,
 } from '@/lib/studio'
-import { useContentCounts, useContents, usePublications, useTopics, useWorkflow } from '@/lib/studioQueries'
+import { useContentCounts, useContentPlatforms, useContents, usePublications, useTopics, useWorkflow } from '@/lib/studioQueries'
+import PublishSheet from '@/components/content/PublishSheet'
 
 type View = 'board' | 'calendar' | 'plan'
 const STAGES: ContentStage[] = ['review', 'producing', 'scheduled', 'published', 'problem']
@@ -144,6 +145,9 @@ function ContentCard({
             {content.origin === 'gift' && ' · 见面礼'}
           </span>
         </div>
+        {!!content.platforms?.length && (
+          <p className="mt-1 truncate text-[12px] leading-[18px] text-navy-2">发到 {content.platforms.map(platformLabel).join('、')}</p>
+        )}
         {content.status === 'generating' ? (
           <ProgressSteps progress={content.progress} className="mt-2.5" />
         ) : (
@@ -165,10 +169,10 @@ function ContentCard({
                 className="relative z-[1]"
                 loading={approving === 'plan'}
                 disabled={approving === 'now'}
-                title="通过，按排期时段发布"
+                title="通过，排到最近的发布时段"
                 onClick={() => onApprove(content, false)}
               >
-                通过
+                按排期发
               </Button>
               <Button
                 size="sm"
@@ -177,10 +181,10 @@ function ContentCard({
                 className="relative z-[1]"
                 loading={approving === 'now'}
                 disabled={approving === 'plan'}
-                title="不等排期时段，通过后马上发"
+                title="通过，自己选发到哪个账号，现在发或者定个时间"
                 onClick={() => onApprove(content, true)}
               >
-                现在发
+                选账号发
               </Button>
             </div>
           ))}
@@ -208,6 +212,7 @@ function GridSkeleton() {
 
 function Board({
   stage,
+  platform,
   canCreate,
   onStage,
   onOpen,
@@ -215,6 +220,8 @@ function Board({
   onPlan,
 }: {
   stage: ContentStage
+  /** 平台代码、`none`（还没定平台）或空（全部） */
+  platform: string
   canCreate: boolean
   onStage: (s: ContentStage) => void
   onOpen: (id: number) => void
@@ -223,11 +230,13 @@ function Board({
 }) {
   const refresh = useRefresh()
   const platformLabel = usePlatformLabel()
-  const { data: counts } = useContentCounts()
+  const { data: counts } = useContentCounts(true, platform || undefined)
   const [page, setPage] = useState(1)
   const [approving, setApproving] = useState<{ id: number; now: boolean } | null>(null)
+  const [publishing, setPublishing] = useState<Content | null>(null)
   const size = 24
-  const { data, isLoading, error, refetch } = useContents({ stage, page, size })
+  const { data, isLoading, error, refetch } = useContents({ stage, page, size, platform: platform || undefined })
+  useEffect(() => setPage(1), [platform])
   const total = data?.total ?? 0
   const pages = Math.max(1, Math.ceil(total / size))
 
@@ -236,8 +245,12 @@ function Board({
     if (data && page > pages) setPage(pages)
   }, [data, page, pages])
 
-  /** `now` 为真时不等排期时段，通过后马上发 */
+  /** `now` 为真时打开发布面板（选账号、现在发或定时）；否则直接通过，按排期时段发 */
   const approve = async (c: Content, now: boolean) => {
+    if (now) {
+      setPublishing(c)
+      return
+    }
     setApproving({ id: c.id, now })
     try {
       const res = await api.post<Content>(`/contents/${c.id}/approve`, now ? { scheduled_at: new Date().toISOString() } : {})
@@ -328,6 +341,7 @@ function Board({
           />
         </div>
       )}
+      {publishing && <PublishSheet content={publishing} open onOpenChange={(v) => !v && setPublishing(null)} onDone={() => refresh()} />}
     </div>
   )
 }
@@ -409,7 +423,7 @@ function CalendarEntry({
   )
 }
 
-function Calendar({ onOpen }: { onOpen: (id: number) => void }) {
+function Calendar({ onOpen, platform }: { onOpen: (id: number) => void; platform: string }) {
   const platformLabel = usePlatformLabel()
   const today = dayParts()
   // 一周从周一排到周日
@@ -425,6 +439,8 @@ function Calendar({ onOpen }: { onOpen: (id: number) => void }) {
   const byDay = useMemo(() => {
     const map: Record<string, Publication[]> = {}
     for (const p of data ?? []) {
+      // 日历上是一条条发布记录，「还没定平台」的内容本来就没有排期
+      if (platform && p.platform !== platform) continue
       const at = p.state === 'published' ? p.published_at : p.scheduled_at
       if (!at) continue
       const iso = dayParts(new Date(at)).iso
@@ -432,7 +448,7 @@ function Calendar({ onOpen }: { onOpen: (id: number) => void }) {
     }
     for (const list of Object.values(map)) list.sort((a, b) => ((a.scheduled_at || '') < (b.scheduled_at || '') ? -1 : 1))
     return map
-  }, [data])
+  }, [data, platform])
 
   const shown = Object.values(byDay).flat()
   const sent = shown.filter((p) => p.state === 'published').length
@@ -807,6 +823,58 @@ function Plan({ onOpen }: { onOpen: (id: number) => void }) {
   )
 }
 
+// ───────── 平台分栏 ─────────
+
+/** 内容按平台分开看：全部、各平台、还没定平台。平台顺序固定小红书、抖音在前，没有内容的平台不出现 */
+function PlatformBar({
+  value,
+  counts,
+  label,
+  calendar,
+  onChange,
+}: {
+  value: string
+  counts: Record<string, number>
+  label: (code: string) => string
+  calendar: boolean
+  onChange: (p: string) => void
+}) {
+  const order = ['xhs', 'douyin']
+  const codes = Object.keys(counts)
+    .filter((c) => c !== 'all' && c !== 'none' && counts[c] > 0)
+    .sort((a, b) => (order.indexOf(a) === -1 ? 99 : order.indexOf(a)) - (order.indexOf(b) === -1 ? 99 : order.indexOf(b)))
+  // 只有一种情况时不用分栏
+  if (!codes.length) return null
+  const items = [
+    { value: '', label: '全部平台', n: counts.all ?? 0 },
+    ...codes.map((c) => ({ value: c, label: label(c), n: counts[c] })),
+    ...(!calendar && (counts.none ?? 0) > 0 ? [{ value: 'none', label: '还没定平台', n: counts.none }] : []),
+  ]
+  return (
+    <div className="scrollbar-none mb-4 flex gap-1.5 overflow-x-auto" role="tablist" aria-label="按平台看">
+      {items.map((it) => {
+        const on = value === it.value || (it.value === '' && !items.some((x) => x.value === value))
+        return (
+          <button
+            key={it.value || 'all'}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            onClick={() => onChange(it.value)}
+            className={cn(
+              'hit flex h-9 shrink-0 items-center gap-1.5 rounded-full px-4 text-[14px] transition-colors cursor-pointer',
+              on ? 'bg-navy font-semibold text-white' : 'bg-white text-navy-2 ring-1 ring-inset ring-mist-2 hover:text-navy',
+            )}
+          >
+            {it.label}
+            <span className={cn('sky-num text-[13px]', on ? 'text-white/80' : 'text-navy-3')}>{it.n}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 // ───────── 做一条 ─────────
 
 export default function ContentPage() {
@@ -815,6 +883,9 @@ export default function ContentPage() {
   const stageParam = params.get('stage') as ContentStage | null
   const stage: ContentStage = stageParam && STAGES.includes(stageParam) ? stageParam : 'review'
   const openId = Number(params.get('id')) || null
+  const platform = params.get('p') || ''
+  const { data: platformCounts } = useContentPlatforms()
+  const platformLabel = usePlatformLabel()
   const [creating, setCreating] = useState(false)
   const [restore, setRestore] = useState<ComposeDraft | null>(null)
   const { data: wf, error: wfError } = useWorkflow()
@@ -873,7 +944,7 @@ export default function ContentPage() {
       ) : (
         <>
           <Tabs
-            className="mb-5"
+            className="mb-4"
             value={view}
             onChange={(v) => patch({ view: v === 'board' ? null : v })}
             items={[
@@ -882,10 +953,27 @@ export default function ContentPage() {
               { value: 'plan', label: '选题' },
             ]}
           />
-          {view === 'board' && (
-            <Board stage={stage} canCreate={!noTeam} onStage={(s) => patch({ stage: s })} onOpen={open} onCreate={() => setCreating(true)} onPlan={() => patch({ view: 'plan' })} />
+          {view !== 'plan' && platformCounts && (
+            <PlatformBar
+              value={platform}
+              counts={platformCounts}
+              label={platformLabel}
+              calendar={view === 'calendar'}
+              onChange={(p) => patch({ p: p || null })}
+            />
           )}
-          {view === 'calendar' && <Calendar onOpen={open} />}
+          {view === 'board' && (
+            <Board
+              stage={stage}
+              platform={platform}
+              canCreate={!noTeam}
+              onStage={(s) => patch({ stage: s })}
+              onOpen={open}
+              onCreate={() => setCreating(true)}
+              onPlan={() => patch({ view: 'plan' })}
+            />
+          )}
+          {view === 'calendar' && <Calendar onOpen={open} platform={platform === 'none' ? '' : platform} />}
           {view === 'plan' && <Plan onOpen={open} />}
         </>
       )}

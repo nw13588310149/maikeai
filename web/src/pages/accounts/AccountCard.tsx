@@ -3,7 +3,7 @@
  * 主要操作是「授权设置」；需要你动手的状态（要重新登录、被平台限制）直接给出按钮；不常用的收在「更多」里。
  * 被平台限流、限制是出了问题，用红色提示，按钮按情况给（见 shared.tsx 的 riskPlan）；平台要验证、正等人处理时，卡片上一直有提示。
  */
-import { ExternalLink, MonitorPlay, MoreHorizontal, Pause, Play, QrCode, RefreshCw, RotateCw, Settings2, ShieldAlert, ShieldCheck, Trash2, Monitor } from 'lucide-react'
+import { ExternalLink, Info, MonitorPlay, MoreHorizontal, Pause, Play, QrCode, RefreshCw, RotateCw, Settings2, ShieldAlert, ShieldCheck, Trash2, Monitor } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
@@ -15,6 +15,7 @@ import { platformName } from '@/lib/labels'
 import type { Account, AccountPurpose, PlatformInfo } from '@/lib/types'
 
 import { Callout, MoreMenu, PlatformTag, type MenuItem } from './bits'
+import { canPublishOn } from './connect'
 import { jobName } from './LivePanel'
 import { purposeLabel, purposeOf, PurposePicker, surfaceHint } from './purpose'
 import { ACTION_ICONS, accountName, accountStatus, cooldownText, profileUrl, riskPlan, runnerLabel, sentence } from './shared'
@@ -150,6 +151,16 @@ export function AccountCard({
     notice = (
       <Callout tone="turn" icon={<ShieldAlert className="h-4 w-4" />}>
         {cooldown}
+      </Callout>
+    )
+  }
+
+  // 平台的自动发布还没开放（站点开关关着）：发内容的号要说清楚，免得以为通过了就会自动发
+  const postsContent = acc.purpose !== 'acquire' && acc.purpose !== 'nurture'
+  if (!notice && acc.state === 'active' && postsContent && platform && !canPublishOn(platform)) {
+    notice = (
+      <Callout icon={<Info className="h-4 w-4" />} title={`${pName}的自动发布暂时还没开放`}>
+        这个号已经登录好了，回评论、找客户这些照常能做。做好的内容先在内容页打开、复制到{pName}自己发；开放之后，通过的内容会自动发到这里。
       </Callout>
     )
   }

@@ -401,6 +401,8 @@ export interface Content {
   declare_ai: boolean
   error: string | null
   topic_id: number | null
+  /** 属于哪些平台：做的时候选的目标平台 + 实际排过、发过的平台。旧后端没有这个字段 */
+  platforms?: string[]
   publications: Publication[]
   /** 开始制作时生效的要求；没有要求或旧后端没有这个字段时不带 */
   flow_notes?: ContentFlowNote[]

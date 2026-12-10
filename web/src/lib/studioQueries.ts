@@ -109,6 +109,8 @@ export function useTopics(from?: string, to?: string) {
 export interface ContentsQuery {
   stage?: ContentStage | ''
   format?: string
+  /** 平台代码；`none` 是还没定平台的 */
+  platform?: string
   q?: string
   page?: number
   size?: number
@@ -124,12 +126,23 @@ export function useContents(params: ContentsQuery, enabled = true) {
   })
 }
 
-export function useContentCounts(enabled = true) {
+export function useContentCounts(enabled = true, platform?: string) {
   return useQuery({
-    queryKey: studioKeys.counts,
+    queryKey: platform ? [...studioKeys.counts, platform] : studioKeys.counts,
     enabled: enabled && !!getToken(),
-    queryFn: () => api.get<ContentCounts>('/contents/counts'),
+    queryFn: () => api.get<ContentCounts>('/contents/counts', platform ? { platform } : undefined),
     refetchInterval: 15_000,
+  })
+}
+
+/** 内容页的平台分栏：`all` 全部、`none` 还没定平台、其余是平台代码。旧后端没有这个接口，出错时不显示分栏 */
+export function useContentPlatforms(enabled = true) {
+  return useQuery({
+    queryKey: ['content-platforms'],
+    enabled: enabled && !!getToken(),
+    queryFn: () => api.get<Record<string, number>>('/contents/platforms'),
+    refetchInterval: 30_000,
+    retry: false,
   })
 }
 

@@ -122,6 +122,7 @@ export function App() {
                 <Route path="/help" element={<Help />} />
               </Route>
 
+              <Route path="/assistant" element={<Navigate to="/" replace />} />
               <Route path="/review" element={<Navigate to="/leads?tab=drafts" replace />} />
               <Route path="/actions" element={<Navigate to="/leads?tab=sent" replace />} />
               <Route path="/runners" element={<Navigate to="/accounts?tab=runners" replace />} />

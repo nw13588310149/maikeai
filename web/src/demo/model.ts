@@ -188,6 +188,8 @@ export interface ContentRec {
   instruction: string
   /** 用户挑的素材 */
   asset_ids: number[]
+  /** 做的时候选的目标平台；老数据没有这个字段 */
+  platforms?: string[]
   gen: GenPlan | null
   approved_at: string | null
   produced_at: string | null

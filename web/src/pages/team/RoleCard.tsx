@@ -135,11 +135,10 @@ export function RoleCard({
       <details className={cn('rounded-xl px-3.5 py-3 open:bg-brand-wash', yourTurn ? 'bg-white' : 'bg-ground')}>
         <summary className="cursor-pointer list-none text-[13px] font-semibold text-navy marker:hidden">
           <span className="flex items-center justify-between gap-2">
-            专业工作法
+            它具体做哪些事
             <span className="text-[12px] font-normal text-navy-3">{capability.title}</span>
           </span>
         </summary>
-        <p className="mt-2 text-[13px] leading-5 text-navy-2">{capability.brief}</p>
         <ul className="mt-2 space-y-1 text-[13px] leading-5 text-navy-2">
           {capability.actions.map((item) => (
             <li key={item} className="flex gap-2">
@@ -148,7 +147,7 @@ export function RoleCard({
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-[12px] leading-5 text-navy-3">质量门禁：{capability.quality}</p>
+        <p className="mt-2 text-[12px] leading-5 text-navy-3">守住的底线：{capability.quality}</p>
       </details>
 
       <div className={cn('flex items-center justify-between gap-2 border-t pt-3', yourTurn ? 'border-sun-tint' : 'border-mist')}>

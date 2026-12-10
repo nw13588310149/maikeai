@@ -7,7 +7,7 @@
  */
 
 import { useQueryClient } from '@tanstack/react-query'
-import { Check, ExternalLink, RefreshCw, Send, Trash2, Wand2 } from 'lucide-react'
+import { Check, Copy, ExternalLink, RefreshCw, Send, Trash2, Wand2 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
@@ -29,7 +29,7 @@ import { showApiError, usePlatforms } from '@/lib/queries'
 import { FORMAT_NAMES, PUBLICATION_STATE_NAMES, ROLE_NAMES, type Content, type ContentFlowNote, type Publication, type RoleKey, type Staff } from '@/lib/studio'
 import { studioKeys, useContent, useTeam } from '@/lib/studioQueries'
 
-import { approvedNowMessage } from './ContentBits'
+import PublishSheet from '@/components/content/PublishSheet'
 import { ProgressSteps, StagePill } from './bits'
 
 const IS_DEMO = import.meta.env.VITE_DEMO === '1'
@@ -401,6 +401,7 @@ function Body({ content, onClose, footerEl }: { content: Content; onClose: () =>
   const [tags, setTags] = useState(content.hashtags)
   const [instruction, setInstruction] = useState('')
   const [target, setTarget] = useState<'text' | 'video'>('text')
+  const [publishOpen, setPublishOpen] = useState(false)
 
   // 后端改完（改写、重新生成）之后，把表单同步成新的内容。只认更新时间：轮询拿回同一份内容时不冲掉正在输入的字
   const synced = `${content.updated_at}`
@@ -604,7 +605,7 @@ function Body({ content, onClose, footerEl }: { content: Content; onClose: () =>
       {content.status === 'approved' && live.length === 0 && (
         <Section title="发布">
           <p className="text-[14px] leading-6 text-navy-2">
-            已经通过，但还没有可以发布的账号。接上账号之后会自动排期。
+            已经通过，还没排到任何账号。点下面的「选账号发布」挑一个账号；账号还没接的话，接上之后也会自动排期。
             <Link to="/accounts" className="ml-1 font-medium text-navy underline">
               去连接账号
             </Link>
@@ -656,22 +657,38 @@ function Body({ content, onClose, footerEl }: { content: Content; onClose: () =>
                   </Button>
                   <Button
                     variant="secondary"
-                    loading={busy === 'approve-now'}
                     disabled={blocked || dirty || busy === 'approve'}
-                    title="不等排期时段，通过后马上发出去"
-                    onClick={async () => {
-                      const res = await run('approve-now', () => api.post<Content>(`/contents/${content.id}/approve`, { scheduled_at: new Date().toISOString() }))
-                      if (res) toast.success(approvedNowMessage(res as Content))
-                    }}
+                    title="选发到哪个账号，现在发或者定个时间"
+                    onClick={() => setPublishOpen(true)}
                   >
-                    通过，现在发
+                    选账号发布…
                   </Button>
                   <Button variant="outline" loading={busy === 'reject'} onClick={() => void run('reject', () => api.post<Content>(`/contents/${content.id}/reject`), '这条不发了')}>
                     不要这条
                   </Button>
                 </>
               )}
+              {content.status === 'approved' && (
+                <Button variant={live.length ? 'secondary' : 'primary'} icon={<Send className="h-4 w-4" />} disabled={blocked} onClick={() => setPublishOpen(true)}>
+                  {live.length ? '再发到别的账号' : '选账号发布'}
+                </Button>
+              )}
               {content.status === 'rejected' && <span className="text-[14px] text-navy-2">这条已经决定不发。</span>}
+              {/* 平台的自动发布没开放、或者想自己发时，一键复制文案粘到平台上 */}
+              {!generating && !!(content.title || content.body) && (
+                <Button
+                  variant="ghost"
+                  icon={<Copy className="h-4 w-4" />}
+                  onClick={() =>
+                    void navigator.clipboard.writeText(postText(content)).then(
+                      () => toast.success('文案复制好了，可以粘到平台上发'),
+                      () => toast.error('没复制成功，选中上面的文字手动复制'),
+                    )
+                  }
+                >
+                  复制文案
+                </Button>
+              )}
               {/* 不靠右：桌面上右下角有「演示模式」浮标，靠右会被它压住 */}
               <Button variant="ghost" icon={<Trash2 className="h-4 w-4" />} loading={busy === 'delete'} onClick={() => void remove()}>
                 删除
@@ -682,9 +699,21 @@ function Body({ content, onClose, footerEl }: { content: Content; onClose: () =>
           </div>,
           footerEl,
         )}
+      <PublishSheet
+        content={content}
+        open={publishOpen}
+        onOpenChange={setPublishOpen}
+        onDone={(res) => qc.setQueryData(studioKeys.content(content.id), res)}
+      />
       {confirm.node}
     </div>
   )
+}
+
+/** 复制到平台上自己发用的文案：标题、正文、话题，中间空一行 */
+export function postText(c: Pick<Content, 'title' | 'body' | 'hashtags'>): string {
+  const tags = (c.hashtags ?? []).map((t) => `#${t.replace(/^#/, '')}`).join(' ')
+  return [c.title, c.body, tags].map((s) => (s ?? '').trim()).filter(Boolean).join('\n\n')
 }
 
 export function ContentDrawer({ id, onClose }: { id: number | null; onClose: () => void }) {

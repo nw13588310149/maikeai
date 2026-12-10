@@ -9,6 +9,7 @@ import { AlertTriangle, ArrowRight, Check } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
+import PublishSheet from '@/components/content/PublishSheet'
 import { ContentCover } from '@/components/studio/bits'
 import { RoleAvatar } from '@/components/studio/RoleAvatar'
 import { Button, LinkButton } from '@/components/ui/button'
@@ -42,8 +43,8 @@ export function PendingCard({ onPreview, className }: { onPreview: (id: number) 
   const { data: team } = useTeam()
   const { data: checklist } = useChecklist()
   const [busyId, setBusyId] = useState<number | null>(null)
-  // 正在处理的是「通过，现在发」还是普通的「通过」
-  const [busyNow, setBusyNow] = useState(false)
+  // 打开发布面板的那一条：自己选账号，现在发或者定个时间
+  const [publishing, setPublishing] = useState<Content | null>(null)
 
   const drafts = data?.items ?? []
   const reviewTotal = counts?.review ?? data?.total ?? 0
@@ -64,17 +65,15 @@ export function PendingCard({ onPreview, className }: { onPreview: (id: number) 
     extras.push({ key: `blocker-${r.key}`, avatar: r.key, title: r.blocker.text, note: `${r.name}在等这个条件`, to: r.blocker.cta_path, label: r.blocker.cta_label })
   }
 
-  /** `now` 为真时不等排期时段，通过后马上发 */
-  const approve = async (c: Content, now = false) => {
+  /** 通过，排到最近的发布时段；没有能用的账号时先放着 */
+  const approve = async (c: Content) => {
     setBusyId(c.id)
-    setBusyNow(now)
     try {
-      const res = await api.post<Content>(`/contents/${c.id}/approve`, now ? { scheduled_at: new Date().toISOString() } : {})
+      const res = await api.post<Content>(`/contents/${c.id}/approve`, {})
       qc.setQueryData(studioKeys.content(c.id), res)
       for (const key of AFTER_APPROVE) void qc.invalidateQueries({ queryKey: [key] })
       const next = res.publications.find((p) => p.state === 'scheduled' || p.state === 'queued' || p.state === 'publishing')
       if (!next) toast.success('通过了。接上发布账号后会自动排期')
-      else if (now) toast.success(`通过了，马上发到${platformName(next.platform)}`)
       else toast.success(next.scheduled_at ? `通过了，${whenLabel(next.scheduled_at)} 发到${platformName(next.platform)}` : '通过了')
     } catch (e) {
       showApiError(e)
@@ -154,25 +153,25 @@ export function PendingCard({ onPreview, className }: { onPreview: (id: number) 
                       <Button
                         size="sm"
                         variant="secondary"
-                        loading={busyId === c.id && !busyNow}
-                        disabled={busyId !== null && !(busyId === c.id && !busyNow)}
+                        loading={busyId === c.id}
+                        disabled={busyId !== null && busyId !== c.id}
                         onClick={() => void approve(c)}
-                        aria-label={`通过《${title}》，按排期发布`}
+                        aria-label={canPublish ? `通过《${title}》，按排期发布` : `先通过《${title}》，接上账号后自动排期`}
                       >
-                        通过
+                        {canPublish ? '按排期发' : '先通过'}
                       </Button>
                     )}
-                    {!mustFix && (
+                    {/* 没有能用的账号时不给「选账号发」，免得点进去什么都选不了 */}
+                    {!mustFix && canPublish && (
                       <Button
                         size="sm"
                         variant="outline"
-                        loading={busyId === c.id && busyNow}
-                        disabled={busyId !== null && !(busyId === c.id && busyNow)}
-                        onClick={() => void approve(c, true)}
-                        aria-label={`通过《${title}》，现在就发`}
-                        title="不等排期时段，通过后马上发"
+                        disabled={busyId !== null}
+                        onClick={() => setPublishing(c)}
+                        aria-label={`通过《${title}》，自己选账号和时间发`}
+                        title="自己选发到哪个账号，现在发或者定个时间"
                       >
-                        现在发
+                        选账号发
                       </Button>
                     )}
                   </div>
@@ -211,6 +210,17 @@ export function PendingCard({ onPreview, className }: { onPreview: (id: number) 
             </li>
           ))}
         </ul>
+      )}
+      {publishing && (
+        <PublishSheet
+          content={publishing}
+          open
+          onOpenChange={(v) => !v && setPublishing(null)}
+          onDone={(res) => {
+            qc.setQueryData(studioKeys.content(res.id), res)
+            for (const key of AFTER_APPROVE) void qc.invalidateQueries({ queryKey: [key] })
+          }}
+        />
       )}
     </section>
   )
