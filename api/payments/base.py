@@ -142,6 +142,12 @@ class PaymentChannel(ABC):
     def query_refund(self, order: OrderInfo, refund_no: str) -> RefundResult:
         return RefundResult(ok=False, pending=True)
 
+    def test_connection(self) -> tuple[bool, str]:
+        """后台「测试连接」：默认发一次测试查单，渠道可覆写做更准确的连通性检查。"""
+        from ..core.db import utcnow
+        res = self.query(OrderInfo(order_no="TEST" + utcnow().strftime("%Y%m%d%H%M%S"), amount_cents=1, subject="test"))
+        return True, f"连接正常（查单返回 {res.status}）"
+
     @classmethod
     def validate_config(cls, config: dict) -> None:
         missing = [f["label"] for f in cls.CONFIG_FIELDS if f.get("required") and not str(config.get(f["key"]) or "").strip()]

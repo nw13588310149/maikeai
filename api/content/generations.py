@@ -25,7 +25,7 @@ from ..core import site
 from ..core.db import utcnow
 from ..core.errors import AppError, NotFound
 from ..core.util import iso
-from ..media import MediaError, cancel_video, is_ark_model, is_kdai_model
+from ..media import MediaError, cancel_video, is_kdai_model
 from ..mk import aiquota
 from ..mk import usage as counters
 from ..mk.models import QuotaHold
@@ -34,7 +34,7 @@ from ..workspaces.service import require_active
 from . import consts
 from .assets import asset_ref
 from .defaults import DEFAULT_GEN_MODELS
-from .mediacfg import ark_enabled, media_config
+from .mediacfg import media_config
 from .models import Asset, Generation
 from .prefs import brand_brief
 from .service import post_risk
@@ -108,22 +108,15 @@ def model_rows(db: Session) -> list[dict]:
     return out
 
 
-def _availability(row: dict, cfg: Any, ark_on: bool = True) -> tuple[bool, str]:
-    """这个模型现在能不能选。火山方舟停用（ark_on=False）时 doubao- 开头的一律「暂停使用」，演示模式也一样。"""
+def _availability(row: dict, cfg: Any) -> tuple[bool, str]:
+    """这个模型现在能不能选。"""
     note = str(row.get("note") or "")
     if not row.get("enabled", True):
         return False, note or MSG_PAUSED
     vendor_model = str(row.get("vendor_model") or "")
-    if not ark_on and is_ark_model(vendor_model):
-        return False, MSG_PAUSED
     if cfg.fake:
         return True, note
-    if is_kdai_model(vendor_model):
-        key = cfg.kdai_api_key
-    elif is_ark_model(vendor_model):
-        key = cfg.ark_api_key
-    else:
-        key = cfg.api_key
+    key = cfg.kdai_api_key if is_kdai_model(vendor_model) else cfg.api_key
     if not cfg.enabled or not key:
         return False, MSG_NOT_OPEN
     return True, note
@@ -153,10 +146,9 @@ def model_out(row: dict, available: bool, note: str) -> dict:
 def models(db: Session) -> list[tuple[dict, dict]]:
     """（后台清单里的一行，给商家看的那一份）。"""
     cfg = media_config(db)
-    ark_on = ark_enabled(media_settings(db))
     pairs: list[tuple[dict, dict]] = []
     for row in model_rows(db):
-        available, note = _availability(row, cfg, ark_on)
+        available, note = _availability(row, cfg)
         pairs.append((row, model_out(row, available, note)))
     return pairs
 
@@ -247,13 +239,12 @@ def _image_of(db: Session, workspace_id: int, asset_id: int, label: str) -> Asse
 
 def _find_model(db: Session, model_id: str, kind: str) -> tuple[dict, bool]:
     cfg = media_config(db)
-    ark_on = ark_enabled(media_settings(db))
     for row in model_rows(db):
         if row["id"] != str(model_id or "").strip():
             continue
         if row["kind"] != kind:
             raise _bad(f"这个模型只能生成{KIND_NAMES[row['kind']]}，换一个{KIND_NAMES[kind]}模型")
-        available, note = _availability(row, cfg, ark_on)
+        available, note = _availability(row, cfg)
         if not available:
             name = str(row.get("name") or row["id"])
             raise AppError(f"「{name}」现在用不了：{note}" if note else f"「{name}」现在用不了", code="model_unavailable", status=409)

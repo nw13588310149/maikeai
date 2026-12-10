@@ -25,7 +25,7 @@ import binascii
 import re
 import time
 
-from . import ark, client, fake, imaging, kdai
+from . import client, fake, imaging, kdai
 from .config import normalize_size
 from .types import ImageResult, MediaConfig, MediaFailed, MediaUnavailable
 
@@ -94,9 +94,6 @@ def generate_images(
     if kdai.is_kdai_model(resolved) and not cfg.fake:
         pictures = [kdai.ref_data_url(item) for item in list(refs)[: kdai.MAX_REFS]]
         return kdai.generate_images(cfg, prompt, model=resolved, size=size, n=count, refs=pictures)
-    if ark.is_ark_model(resolved) and not cfg.fake:
-        pictures = [ark.ref_data_url(item) for item in list(refs)[:MAX_REFS]]
-        return ark.generate_images(cfg, prompt, model=resolved, size=size, n=count, refs=pictures)
     pictures = [_ref_data_url(item) for item in list(refs)[:MAX_REFS]]
     if cfg.fake:
         return fake.images(cfg, prompt, size, count, list(refs)[:MAX_REFS], model=model)
@@ -125,11 +122,9 @@ def generate_images(
 
 
 def size_for(ratio: str, resolution: str, model: str = "") -> str:
-    """比例和清晰度档位对应的尺寸；不认识时返回空字符串。百炼是 1K / 2K 的「宽*高」，火山方舟和聚合站是 1K / 1.5K / 2K 的「宽x高」。"""
+    """比例和清晰度档位对应的尺寸；不认识时返回空字符串。百炼是 1K / 2K 的「宽*高」，聚合站是 1K / 1.5K / 2K 的「宽x高」。"""
     if kdai.is_kdai_model(model):
         return kdai.size_for(ratio, resolution)
-    if ark.is_ark_model(model):
-        return ark.size_for(ratio, resolution)
     return IMAGE_SIZES.get(str(resolution or "").strip().upper(), {}).get(str(ratio or "").strip(), "")
 
 
@@ -156,8 +151,6 @@ def smallest_size(model: str) -> str:
     if kdai.is_kdai_model(lowered):
         # 按型号说明落到它收的最接近的一档
         return "1024x1024"
-    if ark.is_ark_model(lowered):
-        return "1K"
     if re.match(r"^wan2\.[56]-", lowered):
         # 总像素不能低于 1280*1280
         return "1280*1280"

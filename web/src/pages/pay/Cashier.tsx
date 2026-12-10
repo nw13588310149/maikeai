@@ -427,7 +427,11 @@ function ActionView({
 }) {
   const [claiming, setClaiming] = useState(false)
   if (action.type === 'qrcode' && action.code) {
-    const isAlipay = order.pay_channel === 'alipay' || /alipay/i.test(action.code) || action.method?.startsWith('alipay')
+    const isAlipay =
+      order.pay_channel === 'alipay' ||
+      order.pay_channel === 'alipayVibe' ||
+      /alipay/i.test(action.code) ||
+      action.method?.startsWith('alipay')
     return (
       <section className="card mt-4 flex flex-col items-center p-6 text-center">
         <p className="text-[15px] font-semibold text-navy">{isAlipay ? '支付宝扫码支付' : '微信扫码支付'}</p>

@@ -636,14 +636,8 @@ def test_merchant(mid: int, admin: User = Depends(require_admin), db: Session = 
         raise NotFound("商户不存在")
     try:
         channel = pay.channel_of(row)
-        result = channel.query(
-            OrderInfo(
-                order_no="TEST" + utcnow().strftime("%Y%m%d%H%M%S"),
-                amount_cents=1,
-                subject="test",
-            )
-        )
-        return {"ok": True, "message": f"连接正常（查单返回 {result.status}）"}
+        ok, message = channel.test_connection()
+        return {"ok": ok, "message": message}
     except PaymentError as exc:
         return {"ok": False, "message": str(exc)}
     except Exception as exc:

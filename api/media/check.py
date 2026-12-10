@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from . import ark, client, kdai
+from . import client, kdai
 from .image import generate_image, smallest_size
 from .speech import synthesize_speech
 from .types import MediaConfig, MediaError
@@ -47,8 +47,7 @@ def test_connection(cfg: MediaConfig, kind: str) -> dict:
                     kdai.model_params(cfg, name, client.SERVICE_VIDEO)
             note = _video_note(cfg)
         else:
-            ready = ark.ark_config(cfg) if ark.is_ark_model(cfg.video_model) else cfg
-            client.ensure_ready(ready, cfg.video_model, client.SERVICE_VIDEO)
+            client.ensure_ready(cfg, cfg.video_model, client.SERVICE_VIDEO)
             note = _video_note(cfg)
     except MediaError as exc:
         # 与正式调用用同一套文案：已停用、还没有配置、密钥无效等

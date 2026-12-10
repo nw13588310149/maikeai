@@ -313,11 +313,6 @@ export interface MediaConfigOut {
   base_url: string
   api_key_set: boolean
   api_key_hint: string
-  ark_base_url: string
-  ark_api_key_set: boolean
-  ark_api_key_hint: string
-  /** 火山方舟（doubao- 开头的型号）能不能用；关着时这些型号在工作台上选不了 */
-  ark_enabled: boolean
   kdai_base_url: string
   kdai_api_key_set: boolean
   kdai_api_key_hint: string

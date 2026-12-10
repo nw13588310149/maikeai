@@ -20,13 +20,12 @@ _SIZE_RE = re.compile(r"^\s*(\d{2,5})\s*[*xX×]\s*(\d{2,5})\s*$")
 
 
 def config_from_settings(
-    media: dict, api_key: str, env: Mapping[str, str] = os.environ, *, ark_api_key: str = "", kdai_api_key: str = ""
+    media: dict, api_key: str, env: Mapping[str, str] = os.environ, *, kdai_api_key: str = ""
 ) -> MediaConfig:
     """把站点设置 media 和密钥合成一份配置。型号优先取站点设置，留空时读取 LLM_IMAGE_MODEL、LLM_VIDEO_MODEL 等环境变量。
 
     api_key 由调用方解密后传入；后台没有单独填媒体密钥时，调用方传大模型的密钥（同一个百炼账号），
     两者都没有时回退环境变量 LLM_API_KEY。LLM_FAKE=1 或接口地址的主机名以 .test 结尾时走假实现，不发网络请求。
-    ark_api_key 是火山方舟的密钥，后台没填时回退环境变量 ARK_API_KEY；地址留空时用方舟北京的默认地址。
     kdai_api_key 是聚合站 kdaiapi 的密钥，后台没填时回退环境变量 KDAI_API_KEY；地址留空时用 https://kdaiapi.com。
     """
     media = media if isinstance(media, dict) else {}
@@ -47,8 +46,6 @@ def config_from_settings(
         timeout=_timeout(media.get("timeout")),
         enabled=_parse_enabled(media.get("enabled")),
         fake=fake,
-        ark_base_url=_text(media.get("ark_base_url") or env.get("ARK_BASE_URL")),
-        ark_api_key=str(ark_api_key or env.get("ARK_API_KEY", "") or "").strip(),
         kdai_base_url=_text(media.get("kdai_base_url") or env.get("KDAI_BASE_URL")),
         kdai_api_key=str(kdai_api_key or env.get("KDAI_API_KEY", "") or "").strip(),
     )

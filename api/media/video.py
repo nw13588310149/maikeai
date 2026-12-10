@@ -25,7 +25,7 @@ from __future__ import annotations
 import base64
 import re
 
-from . import ark, client, fake, imaging, kdai
+from . import client, fake, imaging, kdai
 from .types import MediaConfig, MediaFailed, MediaUnavailable, VideoTask
 
 CREATE_PATH = "/services/aigc/video-generation/video-synthesis"
@@ -90,10 +90,6 @@ def start_video(
         return kdai.start_video(
             cfg, prompt, model=model, image=image, last_frame=last_frame, seconds=seconds, ratio=ratio, resolution=resolution
         )
-    if ark.is_ark_model(model):
-        return ark.start_video(
-            cfg, prompt, model=model, image=image, last_frame=last_frame, seconds=seconds, ratio=ratio, resolution=resolution
-        )
     client.ensure_ready(cfg, model, client.SERVICE_VIDEO)
     description = " ".join(str(prompt or "").split())[:PROMPT_MAX_CHARS]
     if not description and not image:
@@ -123,8 +119,6 @@ def cancel_video(cfg: MediaConfig, task_id: str, *, model: str = "") -> bool:
     model = model or cfg.video_model or cfg.video_i2v_model
     if kdai.is_kdai_model(model):
         return kdai.cancel_video(cfg, task_id, model=model)
-    if ark.is_ark_model(model):
-        return ark.cancel_video(cfg, task_id, model=model)
     ident = str(task_id or "").strip()
     if not _TASK_ID_RE.match(ident):
         return False
@@ -147,8 +141,6 @@ def poll_video(cfg: MediaConfig, task_id: str, *, model: str = "") -> VideoTask:
     model = model or cfg.video_model or cfg.video_i2v_model
     if kdai.is_kdai_model(model):
         return kdai.poll_video(cfg, task_id, model=model)
-    if ark.is_ark_model(model):
-        return ark.poll_video(cfg, task_id, model=model)
     ident = str(task_id or "").strip()
     if not _TASK_ID_RE.match(ident):
         return VideoTask(state="failed", error=MSG_BAD_TASK)

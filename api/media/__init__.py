@@ -1,13 +1,12 @@
 """媒体能力库（契约第 17 节）。
 
-配图、配音、文生视频调阿里云百炼（DashScope）的原生 HTTP 接口，豆包系列型号（doubao-）调火山方舟，
+配图、配音、文生视频调阿里云百炼（DashScope）的原生 HTTP 接口，
 型号名带斜杠的（厂商/型号/任务）调聚合站 kdaiapi；封面用 Pillow 画；
 素材探测、缩略图、视频剪辑合成用 ffmpeg；文件存本地磁盘。纯函数库：不读数据库，不依赖 api 的其他包。
 """
 
 from __future__ import annotations
 
-from .ark import is_ark_model
 from .check import test_connection
 from .client import download
 from .config import config_from_settings
@@ -59,7 +58,6 @@ __all__ = [
     "generate_images",
     "get_storage",
     "image_size_for",
-    "is_ark_model",
     "is_kdai_model",
     "make_thumbnail",
     "new_rel_path",

@@ -117,7 +117,13 @@ def orders(
 
 @router.get('/orders/{no}')
 def get_order(no: str, user: User=Depends(current_user), db: Session=Depends(get_db)):
-    return order_out(db, own_order(db, user, no), True)
+    o = own_order(db, user, no)
+    # 支付宝 vibe pay 次数包没有异步回调，收银台每 3 秒轮询此接口时自动查单核销，避免干等后台定时任务
+    if o.status == service.PENDING and o.pay_channel == "alipayVibe" and o.merchant_id:
+        if o.last_query_at is None or (utcnow() - o.last_query_at).total_seconds() >= 3:
+            pay.query_and_settle(db, o)
+            db.refresh(o)
+    return order_out(db, o, True)
 
 @router.post('/orders/{no}/cancel')
 def cancel(no: str, user: User=Depends(current_user), db: Session=Depends(get_db)):

@@ -1,6 +1,11 @@
-"""支付宝 vibe pay 次数包：下单拿购买链接、查单时比对剩余次数再核销、核销只做一次、到账开通套餐。
-
-支付宝网关用 MockTransport 模拟，请求和返回都按 RSA2 签名验签，和官方支付宝通道的测试一样。
+"""支付宝 vibe pay（即刻收直连模式）次数包测试：
+严格按官方 alipay.aipay.nowpaydirect.* 蛇形字段协议验证：
+- charge.query 校验 capability_status 及 charging_options（sku_id/display_name/price）
+- purchase.create 传 out_request_no/out_product_id/external_buyer_id/sku_id/callback_url，返回 purchase_qr_code 和 purchase_url
+- quota.query 查 remaining，与下单 baseline 比对
+- quota.verify 传 out_request_no/amount/consume_reason，SUCCEEDED 直接入账、PROCESSING 走 quota.refresh 收口
+- 收银台轮询 GET /orders/{no} 自动触发查单核销
+- 后台测试连接 POST /admin/merchants/{id}/test 真实调用 charge.query 并返回档位列表
 """
 from __future__ import annotations
 
@@ -15,17 +20,21 @@ from api.payments import alipay as alipay_mod
 from api.payments import rsa
 from api.payments.alipay_vibe import DEFAULT_PRODUCT_ID
 
-from .helpers import register
+from .helpers import make_admin, register
 from .test_payments import ALI_CFG, IOS_UA, PC_UA, WX_UA, _mch_pub, _plat_pri, add_merchant, new_order, patch_http
 
 
 class FakeVibe:
-    """模拟支付宝那边：一个商品两档，买家的剩余次数，按 outBizNo 记下的核销。"""
+    """按支付宝即刻收直连模式官方协议模拟服务端。"""
 
     def __init__(self):
+        self.capability_status = "ENABLED"
         self.left: dict[str, int] = {}
-        self.verified: dict[str, int] = {}
+        self.verified: dict[str, str] = {}  # out_request_no -> SUCCEEDED / PROCESSING / FAILED
+        self.verified_amount: dict[str, int] = {}
+        self.verify_mode = "SUCCEEDED"
         self.calls: list[str] = []
+        self.last_biz: dict[str, dict] = {}
 
     def handler(self, req: httpx.Request) -> httpx.Response:
         params = dict(urllib.parse.parse_qsl(req.content.decode()))
@@ -33,29 +42,58 @@ class FakeVibe:
         method = params["method"]
         assert method.startswith("alipay.aipay.nowpaydirect.")
         biz = json.loads(params["biz_content"])
-        assert biz["outProductId"] == DEFAULT_PRODUCT_ID
+        assert biz["out_product_id"] == DEFAULT_PRODUCT_ID
         name = method.removeprefix("alipay.aipay.nowpaydirect.")
         self.calls.append(name)
-        buyer = str(biz.get("externalBuyerId") or "")
+        self.last_biz[name] = biz
+        buyer = str(biz.get("external_buyer_id") or "")
         ok = {"code": "10000", "msg": "Success"}
         if name == "charge.query":
-            node = {**ok, "chargeList": [{"chargeId": "C199", "chargeName": "入门版", "price": "199.00", "quota": 1},
-                                         {"chargeId": "C499", "chargeName": "专业版", "price": "499.00", "quota": 1}]}
+            node = {
+                **ok,
+                "capability_status": self.capability_status,
+                "billing_mode": "QUANTITY",
+                "quota_unit": "COUNT",
+                "charging_options": [
+                    {"sku_id": "S199", "display_name": "入门版", "price": "199.00"},
+                    {"sku_id": "S499", "display_name": "专业版", "price": "499.00"},
+                ],
+            }
         elif name == "purchase.create":
-            node = {**ok, "purchaseUrl": f"https://render.alipay.com/p/buy?c={biz['chargeId']}&b={buyer}"}
+            assert biz["out_request_no"].startswith("buy_")
+            assert buyer
+            sku = biz.get("sku_id", "")
+            node = {
+                **ok,
+                "purchase_url": f"alipays://platformapi/startapp?appId=2021006180624128&sku={sku}&b={buyer}",
+                "purchase_qr_code": f"https://mobilecodec.alipay.com/show.htm?sku={sku}&b={buyer}",
+                "expire_time": "2026-12-10 12:30:00",
+            }
         elif name == "quota.query":
-            node = {**ok, "remainQuota": self.left.get(buyer, 0)}
+            assert buyer
+            rem = self.left.get(buyer, 0)
+            node = {**ok, "quota_unit": "COUNT", "total": rem, "used": 0, "remaining": rem}
         elif name == "quota.verify":
-            biz_no = biz["outBizNo"]
-            if biz_no not in self.verified:
-                assert self.left.get(buyer, 0) >= biz["quota"]
-                self.left[buyer] -= biz["quota"]
-                self.verified[biz_no] = biz["quota"]
-            node = {**ok, "verifyId": f"V{biz_no}"}
+            req_no = biz["out_request_no"]
+            amount = int(biz["amount"])
+            assert buyer and amount >= 1
+            if req_no not in self.verified:
+                assert self.left.get(buyer, 0) >= amount
+                self.left[buyer] -= amount
+                self.verified[req_no] = self.verify_mode
+                self.verified_amount[req_no] = amount
+            status = self.verified[req_no]
+            node = {**ok, "out_request_no": req_no, "consume_status": status}
+            if status == "SUCCEEDED":
+                node.update(consumed=self.verified_amount[req_no], remaining=self.left.get(buyer, 0))
         elif name == "quota.refresh":
-            biz_no = biz["outBizNo"]
-            if biz_no in self.verified:
-                node = {**ok, "verifyId": f"V{biz_no}", "status": "SUCCESS"}
+            req_no = biz["out_request_no"]
+            assert buyer
+            if req_no in self.verified:
+                status = self.verified[req_no]
+                node = {**ok, "out_request_no": req_no, "consume_status": status, "quota_unit": "COUNT"}
+                if status == "SUCCEEDED":
+                    node.update(consumed=self.verified_amount.get(req_no, 1), remaining=self.left.get(buyer, 0))
             else:
                 node = {"code": "40004", "msg": "Business Failed", "sub_code": "VERIFY_NOT_EXIST", "sub_msg": "核销记录不存在"}
         else:
@@ -68,13 +106,18 @@ class FakeVibe:
 def setup(client, db, monkeypatch):
     fake = FakeVibe()
     patch_http(monkeypatch, alipay_mod, fake.handler)
-    add_merchant(db, "alipayVibe", ALI_CFG)
+    m = add_merchant(db, "alipayVibe", ALI_CFG)
     u = register(client)
-    return fake, u, new_order(client, db, u["h"])
+    return fake, u, new_order(client, db, u["h"]), m
 
 
-def pay(client, u, order, ua=PC_UA) -> dict:
-    return client.post(f"/api/v1/orders/{order.order_no}/pay", json={"pay_type": "alipay"}, headers={**u["h"], "user-agent": ua}).json()
+def pay(client, u, order, ua=PC_UA, return_url="") -> dict:
+    body = {"pay_type": "alipay"}
+    if return_url:
+        body["return_url"] = return_url
+    return client.post(
+        f"/api/v1/orders/{order.order_no}/pay", json=body, headers={**u["h"], "user-agent": ua}
+    ).json()
 
 
 def check(client, u, order):
@@ -82,27 +125,32 @@ def check(client, u, order):
 
 
 def test_vibe_purchase_verify_and_fulfil(client, db, monkeypatch):
-    fake, u, o = setup(client, db, monkeypatch)
+    fake, u, o, _ = setup(client, db, monkeypatch)
     buyer = str(u["user"]["id"])
     fake.left[buyer] = 2  # 以前买过、还没用掉的次数：不能算成这一单
 
-    act = pay(client, u, o)["action"]
-    # 按订单金额 199 元找到 C199 这一档，链接给的是这个买家
+    act = pay(client, u, o, return_url="https://maikeai.cn/pay/" + o.order_no)["action"]
+    # 按订单金额 199 元锁定 S199；二维码用 purchase_qr_code，手机唤起用 purchase_url
     assert act["type"] == "qrcode" and act["method"] == "alipay_vibe"
-    assert act["code"] == f"https://render.alipay.com/p/buy?c=C199&b={buyer}"
-    assert act["info"]["vibe"] == {"charge_id": "C199", "count": 1, "baseline": 2}
+    assert act["code"] == f"https://mobilecodec.alipay.com/show.htm?sku=S199&b={buyer}"
+    assert act["url"] == f"alipays://platformapi/startapp?appId=2021006180624128&sku=S199&b={buyer}"
+    assert fake.last_biz["purchase.create"]["callback_url"] == "https://maikeai.cn/pay/" + o.order_no
+    assert act["info"]["vibe"]["sku_id"] == "S199"
+    assert act["info"]["vibe"]["count"] == 1 and act["info"]["vibe"]["baseline"] == 2
 
     # 还没买：剩余次数没变，不核销、不入账
     check(client, u, o)
     db.refresh(o)
     assert o.status == 0 and "quota.verify" not in fake.calls
 
-    # 买了一次：多出 1 次，核销 1 次，订单入账、套餐开通
+    # 买了一次：多出 1 次，核销 1 次并直接 SUCCEEDED 入账，不再多调一次 quota.refresh
     fake.left[buyer] += 1
+    refresh_before = fake.calls.count("quota.refresh")
     check(client, u, o)
     db.refresh(o)
-    assert o.status == 1 and o.pay_channel == "alipayVibe" and o.channel_trade_no == f"V{o.order_no}"
-    assert fake.verified == {o.order_no: 1} and fake.left[buyer] == 2
+    assert o.status == 1 and o.pay_channel == "alipayVibe" and o.channel_trade_no == o.order_no
+    assert fake.verified == {o.order_no: "SUCCEEDED"} and fake.left[buyer] == 2
+    assert fake.calls.count("quota.refresh") == refresh_before + 1  # 只在核销前查了一次
     ws = db.scalar(select(Workspace).where(Workspace.owner_id == u["user"]["id"]))
     sub = db.scalar(select(WorkspaceSubscription).where(WorkspaceSubscription.workspace_id == ws.id))
     assert sub is not None and abs((sub.expire_at - o.paid_at).total_seconds() - 30 * 86400) < 1
@@ -113,15 +161,68 @@ def test_vibe_purchase_verify_and_fulfil(client, db, monkeypatch):
     assert fake.calls.count("quota.verify") == 1 and fake.left[buyer] == 2
 
 
+def test_vibe_auto_settle_on_order_poll(client, db, monkeypatch):
+    """收银台每 3 秒轮询 GET /orders/{no} 时自动查单核销，无需手动点刷新。"""
+    fake, u, o, _ = setup(client, db, monkeypatch)
+    buyer = str(u["user"]["id"])
+    pay(client, u, o, return_url="http://127.0.0.1:5273/pay/" + o.order_no)
+    # 非 https 的 return_url 不传 callback_url，避免被支付宝拒绝
+    assert "callback_url" not in fake.last_biz["purchase.create"]
+    fake.left[buyer] = 1
+    r = client.get(f"/api/v1/orders/{o.order_no}", headers=u["h"]).json()
+    assert r["status"] == 1 and fake.calls.count("quota.verify") == 1
+
+
+def test_vibe_processing_then_refresh(client, db, monkeypatch):
+    """quota.verify 返回 PROCESSING 时不重复扣次，下次查单靠 quota.refresh 拿原 out_request_no 收口。"""
+    fake, u, o, _ = setup(client, db, monkeypatch)
+    buyer = str(u["user"]["id"])
+    fake.verify_mode = "PROCESSING"
+    pay(client, u, o)
+    fake.left[buyer] = 1
+    check(client, u, o)
+    db.refresh(o)
+    assert o.status == 0 and fake.calls.count("quota.verify") == 1
+
+    # 仍是 PROCESSING 时绝不重复调用 quota.verify
+    check(client, u, o)
+    db.refresh(o)
+    assert o.status == 0 and fake.calls.count("quota.verify") == 1
+
+    # 支付宝处理完成变为 SUCCEEDED，下次查单通过 quota.refresh 入账
+    fake.verified[o.order_no] = "SUCCEEDED"
+    check(client, u, o)
+    db.refresh(o)
+    assert o.status == 1 and fake.calls.count("quota.verify") == 1 and fake.left[buyer] == 0
+
+
 def test_vibe_recovers_after_verify(client, db, monkeypatch):
     """核销做完了但入账前断了：下次查单先查核销结果，直接入账，不再扣次数。"""
-    fake, u, o = setup(client, db, monkeypatch)
+    fake, u, o, _ = setup(client, db, monkeypatch)
     buyer = str(u["user"]["id"])
     pay(client, u, o)
-    fake.verified[o.order_no] = 1
+    fake.verified[o.order_no] = "SUCCEEDED"
     check(client, u, o)
     db.refresh(o)
     assert o.status == 1 and "quota.verify" not in fake.calls and fake.left.get(buyer, 0) == 0
+
+
+def test_vibe_rejects_disabled_product_and_admin_test_connection(client, db, monkeypatch):
+    """商品未启用时阻止下单；后台测试连接真实调用 charge.query 并返回档位与状态。"""
+    fake, u, o, m = setup(client, db, monkeypatch)
+    admin = register(client, phone="13900009999")
+    make_admin(db, admin["user"]["id"])
+
+    # 启用状态：后台测试连接成功并回显档位 SKU
+    ok_res = client.post(f"/api/v1/admin/merchants/{m.id}/test", headers=admin["h"]).json()
+    assert ok_res["ok"] and "S199" in ok_res["message"] and "199.00" in ok_res["message"]
+
+    # 商品待审核：后台测试连接给出明确提示，用户下单也被拒绝
+    fake.capability_status = "PENDING"
+    bad_res = client.post(f"/api/v1/admin/merchants/{m.id}/test", headers=admin["h"]).json()
+    assert not bad_res["ok"] and "审核" in bad_res["message"]
+    r = client.post(f"/api/v1/orders/{o.order_no}/pay", json={"pay_type": "alipay"}, headers={**u["h"], "user-agent": PC_UA})
+    assert r.status_code == 400 and "审核" in r.text
 
 
 def test_alipay_only_cashier(client, db, monkeypatch):
@@ -130,7 +231,7 @@ def test_alipay_only_cashier(client, db, monkeypatch):
     site.put(db, "billing", {**site.get(db, "billing"), "alipay_only": True, "balance_pay_enabled": True})
     site.put(db, "bank", {**site.get(db, "bank"), "enabled": True})
     db.commit()
-    fake, u, o = setup(client, db, monkeypatch)
+    fake, u, o, _ = setup(client, db, monkeypatch)
     opts = client.get(f"/api/v1/orders/{o.order_no}/pay-options", headers={**u["h"], "user-agent": PC_UA}).json()["options"]
     assert [x["type"] for x in opts] == ["alipay"] and opts[0]["available"]
     for pay_type in ("wechat", "bank", "balance"):
@@ -142,12 +243,12 @@ def test_alipay_only_cashier(client, db, monkeypatch):
 def test_vibe_tier_map_and_scenes(client, db, monkeypatch):
     fake = FakeVibe()
     patch_http(monkeypatch, alipay_mod, fake.handler)
-    add_merchant(db, "alipayVibe", {**ALI_CFG, "tier_map": json.dumps({"starter_30": {"charge_id": "C499", "count": 3}})})
+    add_merchant(db, "alipayVibe", {**ALI_CFG, "tier_map": json.dumps({"starter_30": {"sku_id": "S499", "count": 3}})})
     u = register(client)
     o = new_order(client, db, u["h"])
     # 后台指定了档位：不按金额找，次数用后台写的
     act = pay(client, u, o, IOS_UA)["action"]
-    assert act["type"] == "qrcode" and "c=C499" in act["code"] and act["info"]["vibe"]["count"] == 3
+    assert act["type"] == "qrcode" and "sku=S499" in act["code"] and act["info"]["vibe"]["count"] == 3
     assert "charge.query" not in fake.calls
     # 微信里打不开支付宝链接：不走次数包
     act = pay(client, u, o, WX_UA)["action"]

@@ -10,9 +10,9 @@ from __future__ import annotations
 from typing import Any
 
 SETTING_DEFAULTS: dict[str, Any] = {
-    # 配图、配音、视频生成的接入。型号名带斜杠的走聚合站 kdaiapi（kdai_base_url、kdai_api_key_enc），doubao- 开头的走火山方舟，
+    # 配图、配音、视频生成的接入。型号名带斜杠的走聚合站 kdaiapi（kdai_base_url、kdai_api_key_enc），
     # 其余走阿里云百炼；api_key_enc 是 crypto.encrypt_json 的密文，为空时用大模型的密钥。
-    # 配图和视频默认用百炼的万相（和大模型同一个百炼账号，密钥现成）；聚合站的型号留在清单里，填了聚合站密钥才能用。
+    # 配图和视频默认用百炼的万相（和大模型同一个百炼账号，密钥现成）；Seed 等多厂商模型全部走聚合站 kdaiapi，填了聚合站密钥即可用。
     # 聚合站没有语音合成，配音走百炼（tts_model 留空时配音不可用）
     "media": {
         "base_url": "",
@@ -23,9 +23,6 @@ SETTING_DEFAULTS: dict[str, Any] = {
         "tts_voice": "",
         "video_model": "wan2.7-t2v",
         "video_i2v_model": "wan2.7-i2v-2026-04-25",
-        # 火山方舟（doubao- 开头的型号）能不能用。2026-12-10 起账户欠费，默认关：关着时这些型号在工作台上显示「暂停使用」、选不了，
-        # 上面三个默认型号要是填成了 doubao- 的，也自动换回万相（api/content/mediacfg.py）。充值以后在后台打开
-        "ark_enabled": False,
         "video_resolution": "720P",
         "video_seconds": 5,
         "enabled": True,

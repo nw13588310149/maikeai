@@ -20,9 +20,6 @@ class MediaConfig:
     timeout: float = 120.0
     enabled: bool = True
     fake: bool = False
-    # 火山方舟（型号以 doubao- 开头时用这一份地址和密钥）
-    ark_base_url: str = ""
-    ark_api_key: str = ""
     # 聚合站 kdaiapi（型号名带斜杠时用这一份地址和密钥）
     kdai_base_url: str = ""
     kdai_api_key: str = ""

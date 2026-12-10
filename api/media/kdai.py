@@ -1,7 +1,7 @@
 """聚合站 kdaiapi：一把密钥调多家的生图、生视频模型（Seedream、Nano Banana、GPT Image、万相、Seedance、可灵等）。
 
 服务商型号带斜杠（`厂商/型号/任务`，例如 bytedance/seedream-v5.5/text-to-image）时，image.py、video.py 把调用转到这里；
-地址和密钥用配置里的 kdai_base_url、kdai_api_key，和百炼、方舟的那几份互不影响。
+地址和密钥用配置里的 kdai_base_url、kdai_api_key，和百炼的那一份互不影响。
 
 接口（官方文档核对于 2026-12-10，https://kdaiapi.com/reference）：
 - 生图（全部异步）：POST /v1/images/generations/async，请求体 {model, prompt, ...}，返回 {code: success, data: {task_id}}；
@@ -24,7 +24,7 @@ import re
 import time
 from dataclasses import replace
 
-from . import ark, client, imaging
+from . import client, imaging
 from .config import parse_size
 from .types import ImageResult, MediaConfig, MediaError, MediaFailed, MediaUnavailable, VideoTask
 
@@ -100,9 +100,16 @@ def kdai_config(cfg: MediaConfig) -> MediaConfig:
     return replace(cfg, base_url=(cfg.kdai_base_url or "").strip() or DEFAULT_BASE_URL, api_key=cfg.kdai_api_key or "")
 
 
+IMAGE_SIZES: dict[str, dict[str, str]] = {
+    "1K": {"1:1": "1024x1024", "3:4": "864x1152", "4:3": "1152x864", "9:16": "800x1424", "16:9": "1424x800"},
+    "1.5K": {"1:1": "1536x1536", "3:4": "1344x1792", "4:3": "1792x1344", "9:16": "1152x2048", "16:9": "2048x1152"},
+    "2K": {"1:1": "2048x2048", "3:4": "1776x2368", "4:3": "2368x1776", "9:16": "1584x2816", "16:9": "2816x1584"},
+}
+
+
 def size_for(ratio: str, resolution: str) -> str:
     """比例和清晰度档位对应的「宽x高」。真正发出去之前还会按型号的说明落到它收的那几档上。"""
-    return ark.size_for(ratio, resolution)
+    return IMAGE_SIZES.get(str(resolution or "").strip().upper(), {}).get(str(ratio or "").strip(), "")
 
 
 def image_model_for(model: str, with_refs: bool) -> str:

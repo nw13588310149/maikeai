@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from ..content import consts
 from ..content.defaults import DEFAULT_GEN_MODELS
 from ..content.generations import model_rows
-from ..content.mediacfg import ark_enabled, media_config
+from ..content.mediacfg import media_config
 from ..content.models import Generation
 from ..core import site
 from ..core.crypto import decrypt_json, encrypt_json
@@ -32,9 +32,6 @@ router = APIRouter(prefix="/api/v1/admin", tags=["admin-media"])
 class MediaIn(BaseModel):
     base_url: str | None = None
     api_key: str | None = None
-    ark_base_url: str | None = None
-    ark_api_key: str | None = None
-    ark_enabled: bool | None = None
     kdai_base_url: str | None = None
     kdai_api_key: str | None = None
     image_model: str | None = None
@@ -136,17 +133,12 @@ def _public_model(row: dict) -> dict:
 def _media_out(db: Session) -> dict[str, Any]:
     media = site.get(db, "media") or {}
     configured, hint = _key_info(media)
-    ark_configured, ark_hint = _key_info(media, "ark_api_key_enc")
     kdai_configured, kdai_hint = _key_info(media, "kdai_api_key_enc")
     current = model_rows(db)
     return {
         "base_url": media.get("base_url") or "",
         "api_key_set": configured,
         "api_key_hint": hint,
-        "ark_base_url": media.get("ark_base_url") or "",
-        "ark_api_key_set": ark_configured,
-        "ark_api_key_hint": ark_hint,
-        "ark_enabled": ark_enabled(media),
         "kdai_base_url": media.get("kdai_base_url") or "",
         "kdai_api_key_set": kdai_configured,
         "kdai_api_key_hint": kdai_hint,
@@ -189,10 +181,6 @@ def put_media(body: MediaIn, admin: User = Depends(require_admin), db: Session =
         key = str(values.pop("api_key") or "").strip()
         if key:
             media["api_key_enc"] = encrypt_json(key)
-    if "ark_api_key" in values:
-        key = str(values.pop("ark_api_key") or "").strip()
-        if key:
-            media["ark_api_key_enc"] = encrypt_json(key)
     if "kdai_api_key" in values:
         key = str(values.pop("kdai_api_key") or "").strip()
         if key:
