@@ -185,6 +185,11 @@ class Publisher:
                 await self._declare_ai(ctx)
             submit = await find_first(ctx, "publish.submit", timeout=cap(ctx))
             await wait_enabled(ctx, submit, "publish.submit")
+            # 确认没有封面/声明弹窗盖在发布按钮上，否则不越过提交界线
+            if await any_visible(ctx, "publish.cover_modal"):
+                await self._close_layer(ctx, "publish.cover_modal")
+            if await any_visible(ctx, "publish.cover_modal"):
+                raise SelectorBroken("publish.cover_done", "封面弹窗未能关闭，暂时没有点击发布")
             # 点发布是收不回来的动作，点之前再做一次拦截检查并截图留证。
             await ensure_safe(ctx)
             failure = await page_failure(ctx)
@@ -277,11 +282,20 @@ class Publisher:
             await click(ctx, entry)
             modal = await find_first(ctx, "publish.cover_modal", timeout=cap(ctx))
             await choose_files(ctx, "publish.cover_input", [path], root=modal)
-            done = await first_within(ctx, modal, "publish.cover_done")
-            if done is None:
-                done = await find_first(ctx, "publish.cover_done", timeout=cap(ctx))
-            await wait_enabled(ctx, done, "publish.cover_done")
-            await click(ctx, done)
+            await asyncio.sleep(0.6)
+            # 新版封面设置可能有两层（裁剪/编辑竖封面 + 外层封面确认），逐层点「完成」直到弹窗消失
+            for _ in range(2):
+                top = await first_visible(ctx, "publish.cover_modal")
+                if top is None:
+                    break
+                done = await first_within(ctx, top, "publish.cover_done")
+                if done is None:
+                    done = await first_visible(ctx, "publish.cover_done")
+                if done is None:
+                    break
+                await wait_enabled(ctx, done, "publish.cover_done")
+                await click(ctx, done)
+                await asyncio.sleep(0.5)
         except (CancelledJob, BrowserCrashed):
             raise
         except Exception as exc:
@@ -314,11 +328,22 @@ class Publisher:
             ctx.log.info("已经声明「内容由AI生成」")
 
     async def _close_layer(self, ctx: AdapterContext, key: str) -> None:
-        """弹窗还开着就按 Esc 关掉，最多等两秒。"""
+        """弹窗还开着就先点关闭按钮，再按 Esc，确保不挡住后面的发布按钮。"""
         deadline = time.monotonic() + cap(ctx, 2.0)
+        tried_close = False
         pressed = False
         while await any_visible(ctx, key):
             if time.monotonic() >= deadline:
+                if key == "publish.cover_modal" and not tried_close:
+                    close_btn = await first_visible(ctx, "publish.cover_close")
+                    tried_close = True
+                    if close_btn is not None:
+                        try:
+                            await click(ctx, close_btn)
+                        except Exception:
+                            pass
+                        deadline = time.monotonic() + cap(ctx, 1.5)
+                        continue
                 if pressed:
                     ctx.log.warning("%s 关不掉，可能挡住后面的按钮", key)
                     return
