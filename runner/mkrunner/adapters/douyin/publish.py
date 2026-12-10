@@ -102,10 +102,30 @@ async def _find_in_frames(ctx: AdapterContext, key: str) -> Any:
     return None
 
 
+async def _choose_via_trigger(ctx: AdapterContext, key: str, paths: list[str]) -> bool:
+    """点击上传按钮并通过 filechooser 填入文件；没有配置触发按钮或未找到按钮时返回 False。"""
+    trigger_key = _TRIGGER_FOR.get(key)
+    if not trigger_key or not hasattr(ctx.page, "expect_file_chooser"):
+        return False
+    trigger = await first_visible(ctx, trigger_key)
+    if trigger is None:
+        return False
+    try:
+        async with ctx.page.expect_file_chooser(timeout=int(cap(ctx, 15) * 1000)) as fc_info:
+            await click(ctx, trigger)
+        chooser = await fc_info.value
+        await chooser.set_files(paths)
+        return True
+    except Exception as exc:
+        if page_closed(ctx.page):
+            raise BrowserCrashed("浏览器已关闭") from exc
+        raise SelectorBroken(key, f"点击上传按钮后没有弹出文件选择框（{key}）") from exc
+
+
 async def choose_files(ctx: AdapterContext, key: str, paths: list[str], *, root: Any = None) -> None:
     """用页面上的文件选择框选文件。传的是本机路径，浏览器自己去读文件，大视频不经过执行端的内存。
 
-    页面没有直接挂出 <input type=file> 时（例如点了按钮才动态弹出文件选择器），回退到 expect_file_chooser 点击上传按钮。
+    页面没有直接挂出 <input type=file> 或节点在重绘时失效，自动回退到 expect_file_chooser 点击上传按钮。
     """
     for path in paths:
         if not path or not Path(path).is_file():
@@ -118,26 +138,16 @@ async def choose_files(ctx: AdapterContext, key: str, paths: list[str], *, root:
         if root is None:
             locator = await _find_in_frames(ctx, key)
         if locator is None:
-            trigger_key = _TRIGGER_FOR.get(key)
-            if trigger_key and hasattr(ctx.page, "expect_file_chooser"):
-                trigger = await first_visible(ctx, trigger_key)
-                if trigger is not None:
-                    try:
-                        async with ctx.page.expect_file_chooser(timeout=int(cap(ctx, 15) * 1000)) as fc_info:
-                            await click(ctx, trigger)
-                        chooser = await fc_info.value
-                        await chooser.set_files(paths)
-                        return
-                    except Exception as exc:
-                        if page_closed(ctx.page):
-                            raise BrowserCrashed("浏览器已关闭") from exc
-                        raise SelectorBroken(key, f"点击上传按钮后没有弹出文件选择框（{key}）") from exc
+            if await _choose_via_trigger(ctx, key, paths):
+                return
             raise
     try:
         await locator.set_input_files(paths)
     except Exception as exc:
         if page_closed(ctx.page):
             raise BrowserCrashed("浏览器已关闭") from exc
+        if root is None and await _choose_via_trigger(ctx, key, paths):
+            return
         raise SelectorBroken(key, f"无法在 {key} 里选择文件") from exc
 
 
