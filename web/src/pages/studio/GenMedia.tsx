@@ -93,8 +93,9 @@ export function AssetVideo({
   }, [asset.id, autoStart, start])
 
   if (!IS_DEMO) {
-    const baseSrc = mediaUrl(asset.url)
-    const videoSrc = retrySeq > 0 ? `${baseSrc}${baseSrc.includes('?') ? '&' : '?'}r=${retrySeq}` : baseSrc
+    const rawSrc = mediaUrl(asset.url)
+    const baseSrc = `${rawSrc}${rawSrc.includes('?') ? '&' : '?'}preview=1`
+    const videoSrc = retrySeq > 0 ? `${baseSrc}&r=${retrySeq}` : baseSrc
     return (
       <div className={cn('relative h-full w-full bg-navy', className)}>
         <video

@@ -134,6 +134,55 @@ def _faststart_mp4(path: Path | str) -> tuple[int, str] | None:
         return None
 
 
+def preview_path_for(path: Path | str) -> Path:
+    """视频的轻量网页预览文件路径（原片保留用于发布与下载，预览片用于网页流畅播放）。"""
+    p = Path(path)
+    return p.with_suffix(".preview.mp4")
+
+
+def _make_video_preview(path: Path | str, *, duration_ms: int = 0) -> Path | None:
+    """为高码率视频生成 720p ~1.4Mbps faststart 预览副本；小文件或无 ffmpeg 时跳过。"""
+    p = Path(path)
+    if not p.exists():
+        return None
+    size = p.stat().st_size
+    # 码率超过 1.8Mbps 或文件大于 2.5MB 时生成预览片
+    bitrate = int(size * 8 / max(1.0, duration_ms / 1000.0)) if duration_ms > 0 else 0
+    if size <= 2_500_000 and bitrate <= 1_800_000:
+        return None
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return None
+    target = preview_path_for(p)
+    tmp_out = p.with_suffix(".preview.tmp.mp4")
+    try:
+        proc = subprocess.run(
+            [
+                ffmpeg, "-y", "-v", "error", "-i", str(p),
+                "-vf", "scale='min(720,iw)':-2",
+                "-c:v", "libx264", "-preset", "superfast", "-crf", "26",
+                "-maxrate", "1400k", "-bufsize", "2800k", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "96k",
+                "-movflags", "+faststart", "-threads", "2",
+                str(tmp_out),
+            ],
+            capture_output=True,
+            timeout=120,
+        )
+        if proc.returncode != 0 or not tmp_out.exists() or tmp_out.stat().st_size <= 0:
+            tmp_out.unlink(missing_ok=True)
+            return None
+        # 如果转码后反而没变小，不保留预览副本
+        if tmp_out.stat().st_size >= size * 0.85:
+            tmp_out.unlink(missing_ok=True)
+            return None
+        os.replace(tmp_out, target)
+        return target
+    except Exception:
+        tmp_out.unlink(missing_ok=True)
+        return None
+
+
 def _asset_from_file(
     db: Session,
     workspace_id: int,
@@ -175,6 +224,8 @@ def _asset_from_file(
         if kind in (consts.ASSET_IMAGE, consts.ASSET_VIDEO):
             thumb_rel = new_rel_path(workspace_id, "thumb", "jpg")
             make_thumbnail(storage.local_path(rel), kind, storage.local_path(thumb_rel))
+        if kind == consts.ASSET_VIDEO:
+            _make_video_preview(storage.local_path(rel), duration_ms=int(info.duration_ms or 0))
     except Exception:
         storage.delete(rel)
         if 'thumb_rel' in locals() and thumb_rel:

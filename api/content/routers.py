@@ -26,7 +26,7 @@ from ..models import User, Workspace
 from ..workspaces.deps import current_workspace
 from ..workspaces.service import require_active
 from . import consts
-from .assets import asset_out, delete_asset, get_asset, queue_tag, storage_used, update_asset, upload_asset, used_counts
+from .assets import asset_out, delete_asset, get_asset, preview_path_for, queue_tag, storage_used, update_asset, upload_asset, used_counts
 from .models import Asset, ContentItem, Publication
 from .pipeline import recut
 from .publishing import cancel_publication, reschedule_publication, resolve_publication, retry_publication
@@ -416,7 +416,7 @@ def remove_asset(asset_id: int, ws: Workspace = Depends(current_workspace), db: 
 
 
 @router.get("/assets/{asset_id}/file")
-def asset_file(asset_id: int, thumb: int = 0, ws: Workspace = Depends(current_workspace), db: Session = Depends(get_db)) -> FileResponse:
+def asset_file(asset_id: int, thumb: int = 0, preview: int = 0, ws: Workspace = Depends(current_workspace), db: Session = Depends(get_db)) -> FileResponse:
     """返回素材文件。鉴权除了请求头也认 `?access_token=`（图片、视频标签带不了请求头）；支持 Range。"""
     asset = get_asset(db, ws.id, asset_id)
     use_thumb = bool(thumb) and bool(asset.thumb_path)
@@ -424,10 +424,17 @@ def asset_file(asset_id: int, thumb: int = 0, ws: Workspace = Depends(current_wo
     rel = asset.thumb_path if use_thumb else asset.path
     if not storage.exists(rel):
         raise NotFound("素材文件不存在")
+    file_path = storage.local_path(rel)
+    media_type = "image/jpeg" if use_thumb else asset.mime
+    if not use_thumb and preview and asset.kind == consts.ASSET_VIDEO:
+        prev = preview_path_for(file_path)
+        if prev.exists():
+            file_path = str(prev)
+            media_type = "video/mp4"
     # 缩略图一律是 JPEG，不能沿用原文件的类型；素材内容按 ID 不可变，允许浏览器本地缓存 1 天减少重复缓冲
     return FileResponse(
-        storage.local_path(rel),
-        media_type="image/jpeg" if use_thumb else asset.mime,
+        file_path,
+        media_type=media_type,
         filename=None if use_thumb else asset.name,
         content_disposition_type="inline",
         headers={"Cache-Control": "private, max-age=86400"},

@@ -21,6 +21,7 @@ from ..mk.utils import is_runner_online
 from ..models import Workspace, WorkspaceSubscription
 from ..workspaces.service import is_active
 from . import consts
+from .assets import preview_path_for
 from .models import Asset, ContentItem, Publication, RenderJob
 from .pipeline import StillWorking, produce_item, tag_asset
 from .prefs import get_prefs
@@ -93,6 +94,7 @@ def media_cleanup(db: Session, now: datetime | None = None) -> int:
         if any(asset.id in (item.asset_ids or []) or item.cover_asset_id == asset.id or item.video_asset_id == asset.id for item in live):
             continue
         storage.delete(asset.path)
+        preview_path_for(storage.local_path(asset.path)).unlink(missing_ok=True)
         if asset.thumb_path:
             storage.delete(asset.thumb_path)
         db.delete(asset)
