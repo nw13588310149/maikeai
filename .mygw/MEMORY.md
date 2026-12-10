@@ -71,3 +71,4 @@
 - 2026-12-09 团队页的下拉选项 `NativeSelect` 不是原生的 `<select>`，走查脚本里要按按钮上的字去点；获客设置里的引导话、附图要先打开「获客号顺手回复评论」才看得到。
 - 2026-12-10 ffmpeg 不在 `%LOCALAPPDATA%\Programs\ffmpeg\bin` 了（整个目录没了，PATH 里也找不到），媒体合成相关的约 40 条用例会被跳过。要重装就照 12-09 装环境那条去 GitHub 下 win64-gpl 版。
 - 2026-12-10 `tools/check_rules.py`（ingest、sched、api、admin 四组缺用例）和 `tools/check_style.py`（76 个文件 376 处行宽超标）在干净的 HEAD 上就不过，判断改动有没有带进新问题要和 HEAD 比数；`tools/check_parity.py` 要上一级目录里有 `product` 文件夹，这台电脑上没有，跑不了。
+- 2026-12-10 支付宝开放平台网关（`openapi.alipay.com/gateway.do`）在 URL 未带 `?charset=utf-8` 时会以 `text/html;charset=GBK` 编码返回并按 GBK 字节流加签，若响应节点含中文（如 `charge.query` 里的档位名称）直接用 UTF-8 验签必报验签失败。已在 `api/payments/alipay.py` 的 `_call` 中同时加上 URL `?charset=utf-8` 并在 `_verify_node` 按响应实际编码兼容验签。

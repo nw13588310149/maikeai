@@ -64,8 +64,9 @@ class AlipayChannel(PaymentChannel):
 
     def _call(self, method: str, biz: dict, **extra) -> dict:
         params = self._params(method, biz, **extra)
+        url = self.gateway + ("&charset=utf-8" if "?" in self.gateway else "?charset=utf-8")
         try:
-            r = self._http.post(self.gateway, data=params)
+            r = self._http.post(url, data=params)
         except httpx.HTTPError as e:
             raise PaymentError("支付宝接口暂时不可用") from e
         text = r.text
@@ -81,9 +82,25 @@ class AlipayChannel(PaymentChannel):
         raw_node = text[start:end]
         full = json.loads(text)
         sig = full.get("sign")
-        if sig and not rsa.verify(self._pub, raw_node, sig, "SHA256"):
+        if sig and not self._verify_node(raw_node, sig, r.encoding):
             raise PaymentError("支付宝响应验签失败")
         return resp
+
+    def _verify_node(self, raw_node: str, sig: str, encoding: str | None) -> bool:
+        """按网关响应实际字符集验签（支付宝网关未指定或兼容旧接口时可能返回 GBK 字节流）。"""
+        tried: list[str] = []
+        for enc in (encoding or "utf-8", "utf-8", "gbk"):
+            key = enc.lower()
+            if key in tried:
+                continue
+            tried.append(key)
+            try:
+                raw_bytes = raw_node.encode(enc)
+            except UnicodeEncodeError:
+                continue
+            if rsa.verify(self._pub, raw_bytes, sig, "SHA256"):
+                return True
+        return False
 
     @staticmethod
     def _expire(order: OrderInfo) -> str:

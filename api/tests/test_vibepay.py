@@ -253,3 +253,29 @@ def test_vibe_tier_map_and_scenes(client, db, monkeypatch):
     # 微信里打不开支付宝链接：不走次数包
     act = pay(client, u, o, WX_UA)["action"]
     assert act["type"] == "guide"
+
+
+def test_vibe_gbk_response_signature_verification(client, db, monkeypatch):
+    """支付宝网关返回 text/html;charset=GBK 且包含中文档位名时，响应验签仍能正常通过。"""
+    def gbk_handler(req: httpx.Request) -> httpx.Response:
+        assert "charset=utf-8" in str(req.url)
+        node = {
+            "code": "10000",
+            "msg": "Success",
+            "capability_status": "ENABLED",
+            "billing_mode": "QUANTITY",
+            "quota_unit": "COUNT",
+            "charging_options": [{"sku_id": "S199", "display_name": "入门版", "price": "199.00", "quota_amount": 100}],
+        }
+        node_bytes = json.dumps(node, ensure_ascii=False, separators=(",", ":")).encode("gbk")
+        sig = rsa.sign(_plat_pri, node_bytes)
+        body = b'{"alipay_aipay_nowpaydirect_charge_query_response":' + node_bytes + b',"sign":"' + sig.encode("ascii") + b'"}'
+        return httpx.Response(200, content=body, headers={"content-type": "text/html;charset=GBK"})
+
+    patch_http(monkeypatch, alipay_mod, gbk_handler)
+    m = add_merchant(db, "alipayVibe", ALI_CFG)
+    from api.payments import service as pay_svc
+    ch = pay_svc.channel_of(m)
+    ok, msg = ch.test_connection()
+    assert ok and "入门版" in msg and "S199" in msg
+    assert ch.tiers()[0]["count"] == 100
