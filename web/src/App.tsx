@@ -9,6 +9,7 @@ import { RequireAuth, useAuth } from '@/lib/auth'
 
 // 公开页与认证页
 const Landing = lazy(() => import('@/pages/sky/Landing'))
+const Industry = lazy(() => import('@/pages/sky/Industry'))
 // 登录和注册共用一个外框（一整屏天空 + 磨砂面板），来回切换时外框不重建
 const AuthShell = lazy(() => import('@/pages/auth/AuthLayout').then((m) => ({ default: m.AuthShell })))
 const Login = lazy(() => import('@/pages/auth/Login'))
@@ -84,7 +85,9 @@ export function App() {
         <Suspense fallback={<PageLoading />}>
           <Routes>
             {/* 公开与认证 */}
-            <Route path="/welcome" element={<Landing />} />            <Route element={<AuthShell />}>
+            <Route path="/welcome" element={<Landing />} />
+            <Route path="/for/:key" element={<Industry />} />
+            <Route element={<AuthShell />}>
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
             </Route>

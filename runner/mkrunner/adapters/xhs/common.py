@@ -26,6 +26,7 @@ from mkrunner.adapters.base import (
     ensure_safe,
     first_visible,
     goto,
+    login_verify_shown,
     page_closed,
     quick_text,
 )
@@ -64,7 +65,7 @@ async def _captcha_active(ctx: AdapterContext) -> bool:
     return (
         urls.is_captcha_url(ctx.page.url)
         or await any_visible(ctx, "captcha.mask")
-        or await any_visible(ctx, "login.verify")
+        or await login_verify_shown(ctx)
     )
 
 

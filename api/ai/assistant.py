@@ -177,8 +177,11 @@ def plan_topics(
     avoid_titles: Sequence[str] = (),
     workflow_instruction: str = "",
     references: Sequence[dict] = (),
+    winners: Sequence[dict] = (),
 ) -> tuple[list[dict], Usage]:
     """策划一批选题，返回最多 n 条 {pillar, title, angle, format}；参考了 references 里某一条的，多一个 ref 记第几条。
+
+    winners 是商家自己发过、在评论区带来客人最多的内容（{title, leads, won}），策划会多排同方向的选题。
 
     pillar 一定在传入的 pillars 里、format 一定在 formats 里（模型给了别的，按顺序轮流换成合法的）；
     标题互不相同，也不与 avoid_titles 重复。能用的不到 n 的一半按结构不对处理；够一半但不足 n 条时有几条给几条。
@@ -196,7 +199,7 @@ def plan_topics(
         topics = parse(fake_topics(brief, allowed_pillars, allowed_formats, n, avoid_titles))
         return topics, fake_usage(_UNITS_TOPICS, str(brief_fields(brief)), str(topics))
     # 多要两条备用：去掉重复的之后还能凑够 n 条
-    prompt = partial(topics_messages, brief, card, allowed_pillars, allowed_formats, n + 2, list(avoid_titles), workflow_instruction, refs)
+    prompt = partial(topics_messages, brief, card, allowed_pillars, allowed_formats, n + 2, list(avoid_titles), workflow_instruction, refs, list(winners)[:5])
     topics, usage, _ = chat_json(cfg, model=cfg.model_draft, prompt=prompt, parse=parse)
     return topics, usage_with_units(usage, _UNITS_TOPICS)
 

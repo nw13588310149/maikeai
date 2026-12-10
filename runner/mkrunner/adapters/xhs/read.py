@@ -36,6 +36,24 @@ COMMENTS_PER_PAGE = 10
 # 滚动之后等页面要下一页一共最多这么久，分几次滚，等不到就当到底了。
 NEXT_PAGE_S = 9.0
 SCROLL_TRIES = 3
+# 拦不到搜索接口时从渲染好的卡片里读（和 selectors.json 的 search.item / search.link 同源，按假设写的，没有校准）。
+# 只用定位器读属性和文字，不往页面里注入脚本。
+_CARD_CSS = "section.note-item, .feeds-container section.note-item, .feeds-container .note-item"
+_LINK_CSS = "a.cover[href*='/explore/'], a[href*='/search_result/'], a[href*='/explore/'], a.cover"
+_TITLE_CSS = ".title span, a.title span, .title, a.title"
+_AUTHOR_CSS = ".author .name, .author-wrapper .name, .name"
+_LIKES_CSS = ".like-wrapper .count, .count"
+
+
+async def _card_text(card, css: str) -> str:
+    """卡片里第一个匹配 css 的元素的文字；没有或读不到时返回空串，不等待。"""
+    try:
+        el = card.locator(css).first
+        if await el.count() == 0:
+            return ""
+        return str(await el.text_content(timeout=800) or "").strip()
+    except Exception:
+        return ""
 
 
 def note_url(item: Item) -> str:
@@ -106,33 +124,22 @@ async def _search_dom(ctx: AdapterContext, limit: int) -> list[Item]:
     found: list[Item] = []
     seen: set[str] = set()
     max_pages = page_cap(limit, SEARCH_PER_PAGE, SEARCH_PAGES)
-    script = """() => {
-      const cards = document.querySelectorAll('section.note-item, .feeds-container section.note-item, .feeds-container .note-item');
-      const out = [];
-      for (const el of cards) {
-        const a = el.querySelector("a.cover[href*='/explore/'], a[href*='/search_result/'], a[href*='/explore/'], a.cover");
-        if (!a) continue;
-        const href = a.getAttribute('href') || '';
-        const titleEl = el.querySelector('.title span, a.title span, .title, a.title');
-        const authorEl = el.querySelector('.author .name, .author-wrapper .name, .name');
-        const likeEl = el.querySelector('.like-wrapper .count, .count');
-        out.push({
-          href,
-          title: (titleEl && titleEl.textContent || '').trim(),
-          author: (authorEl && authorEl.textContent || '').trim(),
-          likes: (likeEl && likeEl.textContent || '').trim(),
-        });
-      }
-      return out;
-    }"""
     for step in range(max_pages + 1):
         try:
-            rows = await ctx.page.evaluate(script)
+            cards = await ctx.page.locator(_CARD_CSS).all()
         except Exception:
-            rows = []
+            cards = []
         added = 0
-        for row in rows or []:
-            href = str((row or {}).get("href") or "")
+        for card in cards:
+            if len(found) >= limit:
+                break
+            try:
+                link = card.locator(_LINK_CSS).first
+                if await link.count() == 0:
+                    continue
+                href = str(await link.get_attribute("href", timeout=800) or "")
+            except Exception:
+                continue
             note_id = urls.note_id_from(href)
             if not note_id or note_id in seen:
                 continue
@@ -143,9 +150,9 @@ async def _search_dom(ctx: AdapterContext, limit: int) -> list[Item]:
                 Item(
                     platform_item_id=note_id,
                     url=urls.note(note_id, token),
-                    title=str((row or {}).get("title") or "")[:120],
-                    author_name=str((row or {}).get("author") or "")[:60],
-                    like_count=parse.count_text((row or {}).get("likes") or ""),
+                    title=(await _card_text(card, _TITLE_CSS))[:120],
+                    author_name=(await _card_text(card, _AUTHOR_CSS))[:60],
+                    like_count=parse.count_text(await _card_text(card, _LIKES_CSS)),
                     extra={"xsec_token": token, "kind": "post"},
                 )
             )

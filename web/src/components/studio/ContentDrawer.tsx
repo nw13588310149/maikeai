@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Segmented } from '@/components/ui/controls'
 import { ErrorState, PageLoading, toast } from '@/components/ui/feedback'
 import { Input, TagInput, Textarea } from '@/components/ui/form'
+import { useImageViewer } from '@/components/ui/ImageViewer'
 import { Drawer, useConfirm } from '@/components/ui/overlay'
 import { api, artifactUrl, mediaUrl } from '@/lib/api'
 import { whenLabel } from '@/lib/calendar'
@@ -27,6 +28,7 @@ import { showApiError, usePlatforms } from '@/lib/queries'
 import { FORMAT_NAMES, PUBLICATION_STATE_NAMES, ROLE_NAMES, type Content, type ContentFlowNote, type Publication, type RoleKey, type Staff } from '@/lib/studio'
 import { studioKeys, useContent, useTeam } from '@/lib/studioQueries'
 
+import { approvedNowMessage } from './ContentBits'
 import { ProgressSteps, StagePill } from './bits'
 
 const IS_DEMO = import.meta.env.VITE_DEMO === '1'
@@ -96,6 +98,7 @@ function PublicationRow({ pub, run, busy }: { pub: Publication; run: ReturnType<
   const { data: platforms } = usePlatforms()
   const [editingTime, setEditingTime] = useState(false)
   const [time, setTime] = useState(() => toLocalInput(pub.scheduled_at))
+  const viewer = useImageViewer()
   const platformName = platforms?.find((p) => p.code === pub.platform)?.name || pub.platform
   const key = (name: string) => `pub-${pub.id}-${name}`
   const tone =
@@ -126,10 +129,17 @@ function PublicationRow({ pub, run, busy }: { pub: Publication; run: ReturnType<
       {pub.state === 'published' && (
         <div className="mt-2.5">
           {pub.artifact_id && (
-            <a href={artifactUrl(pub.artifact_id)} target="_blank" rel="noreferrer" className="block max-w-[320px] border border-mist">
+            <button
+              type="button"
+              onClick={() => viewer.open([{ src: artifactUrl(pub.artifact_id!), alt: '发布成功时的页面截图' }])}
+              aria-label="全屏看发布成功时的截图"
+              title="点开看大图"
+              className="block max-w-[320px] cursor-zoom-in border border-mist focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
               <img src={artifactUrl(pub.artifact_id)} alt="发布成功时的页面截图" loading="lazy" className="block w-full" />
-            </a>
+            </button>
           )}
+          {viewer.node}
           <div className="mt-1.5 flex flex-wrap items-center gap-x-4 text-[13px] text-navy-2">
             {pub.artifact_id && <span>执行端发完时截的图</span>}
             {pub.url && (
@@ -215,6 +225,7 @@ function Media({
   onRemove: (id: number) => void
   removingId: number | null
 }) {
+  const viewer = useImageViewer()
   if (content.format !== 'image_text') {
     if (!content.video) return null
     const { width, height } = content.video
@@ -244,14 +255,19 @@ function Media({
             return (
               <li key={img.id} className="w-[168px] shrink-0 snap-start">
                 <div className="group relative overflow-hidden rounded-xl bg-ground-2">
-                  <a href={mediaUrl(img.url)} target="_blank" rel="noreferrer" className="block" aria-label={`在新窗口看第 ${index + 1} 张原图`}>
+                  <button
+                    type="button"
+                    onClick={() => viewer.open(images.map((x, i) => ({ src: mediaUrl(x.url), alt: `第 ${i + 1} 张配图` })), index)}
+                    className="block w-full cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
+                    aria-label={`全屏看第 ${index + 1} 张原图`}
+                  >
                     <img
                       src={mediaUrl(img.thumb_url || img.url)}
                       alt=""
                       loading="lazy"
                       className={cn('block aspect-[3/4] w-full object-cover transition-opacity', removing && 'opacity-40')}
                     />
-                  </a>
+                  </button>
                   {isCover && (
                     <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-navy/80 px-2 py-0.5 text-[12px] font-medium leading-5 text-white">
                       封面
@@ -289,6 +305,7 @@ function Media({
         <div className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-white to-transparent" aria-hidden />
         <div className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-white to-transparent" aria-hidden />
       </div>
+      {viewer.node}
     </section>
   )
 }
@@ -624,6 +641,18 @@ function Body({ content, onClose, footerEl }: { content: Content; onClose: () =>
                 <>
                   <Button loading={busy === 'approve'} disabled={blocked || dirty} onClick={() => void run('approve', () => api.post<Content>(`/contents/${content.id}/approve`, {}), '通过了，已经排期')}>
                     通过，排期发布
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    loading={busy === 'approve-now'}
+                    disabled={blocked || dirty || busy === 'approve'}
+                    title="不等排期时段，通过后马上发出去"
+                    onClick={async () => {
+                      const res = await run('approve-now', () => api.post<Content>(`/contents/${content.id}/approve`, { scheduled_at: new Date().toISOString() }))
+                      if (res) toast.success(approvedNowMessage(res as Content))
+                    }}
+                  >
+                    通过，现在发
                   </Button>
                   <Button variant="outline" loading={busy === 'reject'} onClick={() => void run('reject', () => api.post<Content>(`/contents/${content.id}/reject`), '这条不发了')}>
                     不要这条

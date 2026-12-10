@@ -3,6 +3,7 @@
   "login.scanned": ["text=扫码成功", "text=已扫码", "text=请在手机上确认"],
   "login.refresh": ["text=点击刷新", "text=二维码已失效", "text=二维码失效"],
   "login.to_qr": ["role=tab[name='扫码登录']", "text=扫码登录"],
+  "login.form": ["input[placeholder*='手机号']", "input[placeholder*='手机']", "input[type='tel']"],
   "login.panel": ["#douyin_login_comp_flat_panel", "#douyin_login_landing_flat_container", "article[id*='login']"],
   "login.wall": ["text=登录后即可搜索", "text=请先登录"],
   "login.verify": ["text=身份验证", "text=为保障账号安全", "text=短信验证"],

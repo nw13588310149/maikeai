@@ -19,6 +19,7 @@ from ..core.ratelimit import limiter
 from ..core.security import Auth, audit, client_ip, create_session, current_auth, current_user
 from ..core.util import iso, mask_phone
 from ..models import Message, User, UserSession
+from ..growth import service as growth
 from ..workspaces.service import get_or_create_workspace, grant_trial
 from . import captcha
 
@@ -89,6 +90,9 @@ class RegisterIn(BaseModel):
     invite_code: str | None = None
     device_id: str | None = Field(default=None, max_length=64)
     agree: bool = False
+    # 注册来源（第一次进站时记下的 utm、来源网址、落地页）和首页漏斗的访客编号，见 api/growth/service.py
+    source: dict | None = None
+    visitor_id: str | None = Field(default=None, max_length=40)
 
 
 @router.post("/register")
@@ -129,9 +133,12 @@ def register(body: RegisterIn, request: Request, background: BackgroundTasks, db
         invite = random_code(8)
     user = User(phone=phone, username=username, password_hash=hash_password(body.password),
                 nickname=(body.nickname or "").strip() or (f"用户{phone[-4:]}" if phone else username),
-                parent_id=parent.id if parent else None, invite_code=invite)
+                parent_id=parent.id if parent else None, invite_code=invite,
+                signup_source=growth.clean_source(body.source, request.headers.get("host", "")))
     db.add(user)
     db.flush()
+    growth.record(db, "register", growth.clean_visitor(body.visitor_id) or f"user{user.id:06d}",
+                  path=(user.signup_source or {}).get("landing", ""), source=user.signup_source, user_id=user.id)
     workspace = get_or_create_workspace(db, user)
     grant_trial(db, workspace)
     token = create_session(db, user, request, body.device_id)

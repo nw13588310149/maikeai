@@ -31,6 +31,7 @@ from mkrunner.adapters.base import (
     find_first,
     first_visible,
     goto,
+    login_verify_shown,
     page_closed,
     qr_login,
     quick_text,
@@ -49,6 +50,12 @@ SURFACE_CHECK_S = 10.0
 ME_WAIT_S = 3.0
 # probe 时用来找笔记的搜索词（只看页面结构，不做任何操作）。
 PROBE_KEYWORD = "咖啡"
+# 二维码传不到网页上时，按面告诉商家在电脑上怎么扫（创作平台默认是手机号登录，要先切到扫码）。
+QR_HINTS = {
+    "creator": "小红书创作平台默认是手机号登录。请到装了脉客助手的电脑上，在弹出的登录窗口里点登录框右上角的二维码小图标切到扫码，"
+    "或者直接用手机号和验证码登录。",
+    "web": "请到装了脉客助手的电脑上，在弹出的小红书网页里点左侧的「登录」，用小红书扫弹出的码，或者用手机号和验证码登录。",
+}
 
 
 async def _probe_search_filter(ctx: AdapterContext) -> None:
@@ -105,7 +112,7 @@ class XhsAdapter(PlatformAdapter):
         登录相关的键只有没登录的账号才看得见，所以在这里都算可选；校准时另用一个没登录的配置目录跑一次（见验证记录）。
         发布页上的标题、正文、发布按钮要先传了文件才出现，由 debug publish --dry-run 核对。
         """
-        login_keys = ("login.qr", "login.scanned", "login.refresh", "login.to_qr", "login.wall", "login.modal")
+        login_keys = ("login.qr", "login.scanned", "login.refresh", "login.to_qr", "login.form", "login.wall", "login.modal", "nav.login")
         quiet = ("captcha.mask", "toast.rate", "toast.restricted", "toast.error")
         publish_later = (
             "publish.files_image",
@@ -155,7 +162,7 @@ class XhsAdapter(PlatformAdapter):
             ProbePage("creator-login", urls.creator(urls.CREATOR_LOGIN_PATH), ("login",), surface="creator", optional=login_keys),
             ProbePage("creator-publish", urls.publish(), ("nav.creator", "nav.creator_name", "publish"), surface="creator",
                       optional=("nav.creator_name",) + publish_later),
-            ProbePage("web-home", urls.home(), ("nav.profile", "feed", "captcha", "toast", "login"),
+            ProbePage("web-home", urls.home(), ("nav.profile", "nav.login", "feed", "captcha", "toast", "login"),
                       optional=quiet + login_keys + ("feed.end",)),
             ProbePage("search", search_url, ("search",), prepare=_probe_search_filter),
             ProbePage("note", search_url, ("post", "comments", "comment", "reply"), optional=note_states, prepare=_probe_open_note),
@@ -200,9 +207,17 @@ class XhsAdapter(PlatformAdapter):
             url = urls.home()
 
             async def ready() -> bool:
-                return await any_visible(ctx, "nav.profile") and not await any_visible(ctx, "login.qr")
+                return await any_visible(ctx, "nav.profile") and not await any_visible(ctx, "login.modal")
         try:
-            await qr_login(ctx, logged_in=ready, timeout_s=left, surface=surface, url=url)
+            await qr_login(
+                ctx,
+                logged_in=ready,
+                timeout_s=left,
+                surface=surface,
+                url=url,
+                opener=None if surface == "creator" else (lambda: self._open_web_login(ctx)),
+                hint=QR_HINTS[surface],
+            )
         except AdapterError as exc:
             if exc.code != "timeout":
                 raise
@@ -214,6 +229,21 @@ class XhsAdapter(PlatformAdapter):
             return True
         return await self._creator_ok(ctx)
 
+    async def _open_web_login(self, ctx: AdapterContext) -> bool:
+        """网页版的扫码框没自己弹出来时，点侧边栏的「登录」把它打开。已经弹着就不点。"""
+        if await any_visible(ctx, "login.modal"):
+            return False
+        button = await first_visible(ctx, "nav.login")
+        if button is None:
+            return False
+        try:
+            await ctx.human.click(button)
+        except Exception as exc:
+            if page_closed(ctx.page):
+                raise BrowserCrashed("浏览器已关闭") from exc
+            return False
+        return True
+
     async def _creator_ok(self, ctx: AdapterContext) -> bool:
         """创作面有没有登录态：打开发布页，没被带到登录页并且看得见上传区。"""
         try:
@@ -223,7 +253,7 @@ class XhsAdapter(PlatformAdapter):
         if urls.is_login_url(ctx.page.url):
             return False
         try:
-            found = await wait_either(ctx, ("nav.creator", "login.qr", "login.to_qr"), SURFACE_CHECK_S, surface="creator",
+            found = await wait_either(ctx, ("nav.creator", "login.qr", "login.form", "login.to_qr"), SURFACE_CHECK_S, surface="creator",
                                       broken="nav.creator")
         except NeedLogin:
             return False
@@ -242,12 +272,12 @@ class XhsAdapter(PlatformAdapter):
             ctx.raise_if_cancelled()
             if page_closed(ctx.page):
                 raise BrowserCrashed("浏览器已关闭")
-            if urls.is_captcha_url(ctx.page.url) or await any_visible(ctx, "captcha.mask") or await any_visible(ctx, "login.verify"):
+            if urls.is_captcha_url(ctx.page.url) or await any_visible(ctx, "captcha.mask") or await login_verify_shown(ctx):
                 async def _blocked() -> bool:
                     return (
                         urls.is_captcha_url(ctx.page.url)
                         or await any_visible(ctx, "captcha.mask")
-                        or await any_visible(ctx, "login.verify")
+                        or await login_verify_shown(ctx)
                     )
 
                 if not await ctx.wait_for_human("小红书要求安全验证，请在电脑上的浏览器窗口里人工处理", _blocked):
@@ -257,7 +287,7 @@ class XhsAdapter(PlatformAdapter):
             # 「我」的主页链接只有登录后才有；页面上别处的二维码图片（下载 App 之类）不能当成登录框
             if await any_visible(ctx, "nav.profile"):
                 return True
-            for key in ("login.qr", "login.modal", "login.to_qr"):
+            for key in ("login.modal", "login.qr", "nav.login", "login.form"):
                 if await any_visible(ctx, key):
                     return False
             await ctx.page.wait_for_timeout(150)

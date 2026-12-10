@@ -41,9 +41,7 @@ const SITE: SiteInfo = {
 const PLANS: Plan[] = [
   { id: 2, code: 'starter_30', name: '入门版', days: 30, price_cents: 19900, original_cents: null, badge: null, description: '一家店、一两个账号', limit_per_user: 0, per_day_cents: 663, tier: 1, local_seats: 2, cloud_seats: 0, ai_units: 5000, features: ['每周 5 个选题', '图文自动排期发布', '2 个平台账号'] },
   { id: 3, code: 'pro_30', name: '专业版', days: 30, price_cents: 49900, original_cents: null, badge: '常用', description: '多个账号一起做，带视频', limit_per_user: 0, per_day_cents: 1663, tier: 2, local_seats: 6, cloud_seats: 0, ai_units: 20000, features: ['每周最多 14 个选题', '混剪视频与 AI 视频', '6 个平台账号', '评论区获客'] },
-  { id: 4, code: 'team_30', name: '团队版', days: 30, price_cents: 129900, original_cents: null, badge: null, description: '连锁门店、多人协作', limit_per_user: 0, per_day_cents: 4330, tier: 3, local_seats: 20, cloud_seats: 0, ai_units: 80000, features: ['20 个平台账号', '更高的 AI 额度', '多门店分别排期'] },
-  { id: 5, code: 'starter_365', name: '入门版·年付', days: 365, price_cents: 199000, original_cents: 238800, badge: null, description: '按年付更省', limit_per_user: 0, per_day_cents: 545, tier: 1, local_seats: 2, cloud_seats: 0, ai_units: 5000, features: ['同入门版'] },
-  { id: 6, code: 'pro_365', name: '专业版·年付', days: 365, price_cents: 499000, original_cents: 598800, badge: null, description: '按年付更省', limit_per_user: 0, per_day_cents: 1367, tier: 2, local_seats: 6, cloud_seats: 0, ai_units: 20000, features: ['同专业版'] },
+  { id: 4, code: 'team_30', name: '团队版', days: 30, price_cents: 99900, original_cents: null, badge: null, description: '连锁门店、多人协作', limit_per_user: 0, per_day_cents: 3330, tier: 3, local_seats: 20, cloud_seats: 0, ai_units: 80000, features: ['20 个平台账号', '更高的 AI 额度', '多门店分别排期'] },
 ]
 
 export function trialSubscription(daysLeftMs = 6 * DAY - 2 * HOUR) {
@@ -322,14 +320,12 @@ on('GET', '/orders/:no', ({ params }) => json(findOrder(params.no)))
 on('GET', '/orders/:no/pay-options', ({ params }) => json({
   scene: 'pc',
   order: findOrder(params.no),
-  options: [
-    { type: 'wechat', name: '微信支付', available: true },
-    { type: 'alipay', name: '支付宝', available: true },
-  ],
+  // 和正式环境一样只收支付宝
+  options: [{ type: 'alipay', name: '支付宝', available: true }],
 }))
 on('POST', '/orders/:no/pay', ({ params, body }) => {
   const o = findOrder(params.no)
-  o.pay_channel = str(body.pay_type, 'wechat')
+  o.pay_channel = str(body.pay_type, 'alipay')
   return json({ action: { type: 'mock', message: '演示环境：点「模拟支付成功」即可开通' }, paid: false, order: o })
 }, { always: true })
 on('POST', '/orders/:no/check', ({ params }) => json(findOrder(params.no)), { always: true })
@@ -366,7 +362,7 @@ on('GET', '/wallet', ({ query }) => json({ ...paged([], query), balance_cents: 0
 on('GET', '/recharge-packages', () => json({ enabled: false, min_cents: 1000, max_cents: 100000, items: [] }))
 on('POST', '/cardkey/redeem', () => fail(400, 'cardkey_invalid', '卡密不存在或已经用过了'), { always: true })
 on('GET', '/agent', () => json({
-  enabled: false, is_agent: false, level: 0, rate_bp: 0, invite_code: 'MT7Q2K', direct_users: 0, direct_agents: 0,
+  enabled: false, is_agent: false, level: 0, rate_bp: 0, invite_code: 'MT7Q2K', direct_users: 0, active_users: 0, direct_agents: 0,
   pending_cents: 0, settled_cents: 0, total_cents: 0, debt_cents: 0, balance_cents: 0, has_withdrawals: false,
   settle_days: 7, max_levels: 2, mode: 'none', can_apply: false, upline_rate_bp: null, invite_gift_days: 0,
 }))

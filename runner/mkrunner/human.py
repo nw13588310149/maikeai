@@ -55,6 +55,12 @@ class Human:
         await self._sleep(random.uniform(0.04, 0.12))
         await self.page.mouse.click(x, y)
 
+    async def click_at(self, x: float, y: float) -> None:
+        """按页面坐标点一下（找不到可用选择器、只能按位置认的元素，比如登录框角上切换扫码的小图标）。"""
+        await self._curve(x, y)
+        await self._sleep(random.uniform(0.04, 0.12))
+        await self.page.mouse.click(x, y)
+
     async def type_text(self, locator, text: str) -> None:
         """逐字符插入。中文不拆成按键，直接按字符插入，偶尔停一下。"""
         await self.click(locator)

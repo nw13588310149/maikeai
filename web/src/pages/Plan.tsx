@@ -46,6 +46,13 @@ function factsOf(plan: PlanType): string[] {
   return [`每月 AI 额度 ${formatCount(plan.ai_units)}`, '平台账号不限数量', ...features]
 }
 
+/** 价格后面的周期：30 天写「/ 月」，365 天写「/ 年」，其他写天数 */
+function periodText(days: number): string {
+  if (days === 30) return '/ 月'
+  if (days === 365) return '/ 年'
+  return `/ ${days} 天`
+}
+
 function shortDay(day: string): string {
   const parts = day.split('-')
   return parts.length === 3 ? `${Number(parts[1])}/${Number(parts[2])}` : day
@@ -271,26 +278,30 @@ export default function Plan() {
                     return (
                       <li
                         key={p.id}
-                        className={cn('flex flex-col rounded-2xl bg-white p-5 ring-inset lg:p-6', p.badge ? 'ring-2 ring-brand' : 'ring-1 ring-mist-2')}
+                        className={cn(
+                          'flex flex-col rounded-2xl p-5 ring-inset transition-shadow duration-200 hover:shadow-float-sm lg:p-6',
+                          p.badge ? 'bg-gradient-to-b from-brand-wash to-white ring-2 ring-brand' : 'bg-white ring-1 ring-mist-2',
+                        )}
                       >
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="text-[18px] font-bold leading-7 text-navy">{p.name}</h3>
                           {p.badge && <span className="rounded-full bg-brand px-2.5 text-[12px] font-semibold leading-[22px] text-white">{p.badge}</span>}
                           {isCurrent(p) && <Pill tone="accent" className="ml-auto">当前套餐</Pill>}
                         </div>
-                        <p className="text-[13px] leading-6 text-navy-2">{p.days} 天</p>
-                        <div className="mt-4 flex items-baseline">
+                        {/* 说明固定占一行高，几张卡片的价格才对得齐 */}
+                        <p className="mt-1 min-h-[22px] text-[14px] leading-[22px] text-navy-2">{p.description}</p>
+                        <div className="mt-5 flex flex-wrap items-baseline gap-x-1">
                           <Yuan cents={p.price_cents} />
+                          <span className="text-[14px] font-medium text-navy-2">{periodText(p.days)}</span>
                           {!!p.original_cents && p.original_cents > p.price_cents && (
                             <span className="sky-num ml-2 text-[14px] font-medium text-navy-3 line-through">¥{yuan(p.original_cents)}</span>
                           )}
                         </div>
-                        <p className="mt-1.5 min-h-5 text-[13px] leading-5 text-navy-2">
+                        <p className="mt-1.5 min-h-5 text-[13px] leading-5 text-navy-3">
                           {p.per_day_cents > 0 && `合每天 ¥${yuan(p.per_day_cents)}`}
-                          {endText && ` · 卖到 ${endText}`}
+                          {endText && `${p.per_day_cents > 0 ? ' · ' : ''}卖到 ${endText}`}
                         </p>
-                        {p.description && <p className="mt-4 text-[14px] leading-[22px] text-navy">{p.description}</p>}
-                        <ul className="mb-5 mt-3 space-y-2">
+                        <ul className="mb-6 mt-5 space-y-2.5 border-t border-mist pt-5">
                           {factsOf(p).map((f) => (
                             <li key={f} className="flex gap-2.5 text-[14px] leading-[22px] text-navy-2">
                               <Check className="mt-[3px] h-4 w-4 shrink-0 text-brand" strokeWidth={2.6} aria-hidden />

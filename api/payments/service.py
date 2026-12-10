@@ -11,7 +11,7 @@ import logging
 from datetime import timedelta
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from .. import notify
 from ..billing import service as billing
@@ -84,8 +84,16 @@ def _mock_allowed() -> bool:
 
 
 def order_info(o: Order) -> OrderInfo:
+    try:
+        action_info = (json.loads(o.pay_action) or {}).get("info") or {} if o.pay_action else {}
+    except (ValueError, AttributeError):
+        action_info = {}
+    sess = object_session(o)
+    plan = sess.get(Plan, o.plan_id) if sess is not None and o.plan_id else None
     return OrderInfo(order_no=o.order_no, amount_cents=o.amount_cents, subject=o.title, created_at=o.created_at,
-                     expire_at=o.expire_at, trade_no=o.channel_trade_no, paid_cents=o.paid_cents, method=o.pay_method)
+                     expire_at=o.expire_at, trade_no=o.channel_trade_no, paid_cents=o.paid_cents, method=o.pay_method,
+                     buyer_id=str(o.user_id or ""), plan_code=plan.code if plan else "",
+                     action_info=action_info if isinstance(action_info, dict) else {})
 
 
 def qr_code(db: Session, pay_type: str) -> str:
@@ -104,9 +112,15 @@ def manual_only(db: Session) -> bool:
 
 
 # ───────────────────────── 收银台 ─────────────────────────
+def alipay_only(db: Session) -> bool:
+    """后台「收银台只用支付宝」：开着时收银台只列支付宝，其他方式也不能发起。"""
+    return bool(site.get(db, "billing").get("alipay_only"))
+
+
 def options(db: Session, user: User, order: Order, scene: Scene) -> list[dict]:
     out = []
-    for pay_type in ("wechat", "alipay"):
+    only = alipay_only(db)
+    for pay_type in (("alipay",) if only else ("wechat", "alipay")):
         cands = candidates(db, pay_type, scene, order.amount_cents)
         item = {"type": pay_type, "name": PAY_TYPES[pay_type], "available": bool(cands)}
         if not cands and qr_code(db, pay_type):
@@ -121,6 +135,8 @@ def options(db: Session, user: User, order: Order, scene: Scene) -> list[dict]:
         elif not cands:
             item["reason"] = "暂不可用"
         out.append(item)
+    if only:
+        return out
     bank = site.get(db, "bank")
     out.append({"type": "bank", "name": PAY_TYPES["bank"], "available": bool(bank["enabled"]),
                 **({} if bank["enabled"] else {"reason": "暂未开通"})})
@@ -156,6 +172,8 @@ def start(db: Session, user: User, order: Order, pay_type: str, scene: Scene) ->
         plan = db.get(Plan, order.plan_id)
         if plan:
             billing.check_plan_limit(db, user.id, plan, exclude_order_id=order.id)
+    if pay_type != "alipay" and alipay_only(db):
+        raise AppError("现在只支持支付宝付款", code="pay_type_closed")
     if pay_type == "balance":
         billing.pay_with_balance(db, order, user)
         db.commit()

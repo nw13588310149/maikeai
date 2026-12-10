@@ -121,6 +121,8 @@ def login_out(job: Job) -> dict[str, Any]:
         "remote_session_id": (job.payload or {}).get("remote_session_id"),
         "stage": stage,
         "qr": qr,
+        # 执行端给的一句提示（契约第 28.3 节补充），任务结束后不再显示
+        "hint": progress.get("hint") if job.status == consts.JOB_LEASED else None,
     }
 
 

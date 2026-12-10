@@ -96,6 +96,14 @@ def _dates(db: Session, workspace_id: int, n: int, start: date) -> list[str]:
     return result
 
 
+def _winners(db: Session, workspace_id: int, today: Any) -> list[dict[str, Any]]:
+    """最近 30 天里我们自己发的、带来客人最多的内容，给策划当参考（战报里的 top_content，只留自己的）。"""
+    from ..content.report import top_content
+
+    rows = top_content(db, workspace_id, today.isoformat(), days=30, limit=5)
+    return [{"title": row["title"], "leads": row["leads"], "won": row["won"]} for row in rows if row["ours"]]
+
+
 def generate_and_store(db: Session, workspace: Any, *, n: int | None = None, charge_units: bool = True, now: datetime | None = None) -> list[Topic]:
     """只补齐七天内缺少的选题，并按日期和形式铺排。"""
     workflow = db.scalar(select(Workflow).where(Workflow.workspace_id == workspace.id))
@@ -127,6 +135,7 @@ def generate_and_store(db: Session, workspace: Any, *, n: int | None = None, cha
         avoid_titles=avoid,
         workflow_instruction="\n".join(get_prefs(db, workspace.id).planner_instructions),
         references=references,
+        winners=_winners(db, workspace.id, start),
     )
     if charge_units:
         charge(db, workspace.id, consts.AI_UNITS_TOPICS, usage)

@@ -4,47 +4,29 @@
  * 右边手机里是所选行业的一条示例成品。旧的「手撕日历」版在 /welcome/calendar。
  */
 
-import { ArrowUp, Check, Plus } from 'lucide-react'
+import { ArrowUp, Check, Download, Plus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 
+import { Sheet } from '@/components/ui/overlay'
 import { useAuth, useSite } from '@/lib/auth'
+import { brandCardImage, cardRegisterUrl } from '@/lib/cardImage'
 import { useGuestChat, type ChatController } from '@/lib/chat'
 import { cn } from '@/lib/cn'
 import { yuan } from '@/lib/format'
 import { usePlans } from '@/lib/queries'
+import { track } from '@/lib/track'
+import { FAQ, industryPage } from '@/seo/pages'
 
+import { ContactLine, SkyFooter, SkyHeader } from './Chrome'
 import { INDUSTRIES } from './samples'
 import { DaySection, HeroStage, IndustryStrip, StartSection, TeamSection } from './Sections'
 import { SkyBrandCard, SkyComposer, SkyMessages } from './SkyChat'
-import { SkyMark, skyBtn } from './ui'
+import { skyBtn } from './ui'
 
 const QUICK_REPLIES = ['我开咖啡店', '我做美甲美睫', '我开服装店', '我做健身私教', '我做家政保洁']
 
 const PROMISES = ['几句话搞定定位', '自动产出内容', '在抖音和小红书获客']
-
-const FAQ: { q: string; a: string }[] = [
-  {
-    q: '要一直开着电脑吗？',
-    a: '策划和制作内容在云端完成，不占你的电脑。发布和回复评论靠装在你电脑上的「脉客助手」来做，到点时电脑开着、脉客助手在线才发得出去。',
-  },
-  {
-    q: '我的平台账号安全吗？',
-    a: '你在自己电脑弹出的浏览器里扫码登录，登录状态只存在这台电脑上，我们拿不到密码。每个账号能让 AI 做哪些事、每天做几次，由你一项一项打开，做过的每件事都有记录。但要说清楚：自动发布和自动回复属于第三方工具行为，平台可能限流或限制账号，这个风险需要你知情并自己判断。',
-  },
-  {
-    q: 'AI 做出来的内容会不会很假？',
-    a: '每条内容默认先给你看，哪里不对说一句就改。你传上来的真实照片和视频会优先用上。AI 生成的画面在发布时会按平台要求打上声明。',
-  },
-  {
-    q: '现在支持哪些平台？',
-    a: '小红书和抖音。',
-  },
-  {
-    q: '试用结束会怎样？',
-    a: '团队停工，排好的内容不会再发。你的定位、内容和素材都保留着，续上就接着干。试用不需要付款，也不会自动扣费。',
-  },
-]
 
 const NAV = [
   { href: '#product', label: '产品' },
@@ -67,60 +49,8 @@ function Swoosh() {
   )
 }
 
-function Header({ brand, authed, cta }: { brand: string; authed: boolean; cta: string }) {
-  const [scrolled, setScrolled] = useState(false)
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8)
-    onScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
-
-  return (
-    <header
-      className={cn(
-        'sticky top-0 z-sticky h-[68px] border-b transition-colors duration-200',
-        scrolled ? 'border-mist bg-white' : 'border-transparent bg-transparent',
-      )}
-    >
-      <div className="mx-auto flex h-full max-w-[1240px] items-center gap-6 px-5 sm:px-8">
-        <Link to="/" className="flex items-center gap-2.5 rounded-lg">
-          <SkyMark size={30} />
-          <span className="sky-display text-[21px] leading-none text-navy">{brand}</span>
-        </Link>
-        <nav className="ml-4 hidden items-center gap-1 md:flex" aria-label="页面导航">
-          {NAV.map((n) => (
-            <a key={n.href} href={n.href} className="inline-flex h-10 items-center rounded-full px-3.5 text-[15px] font-medium text-navy-2 hover:text-brand">
-              {n.label}
-            </a>
-          ))}
-          <Link to="/help" className="inline-flex h-10 items-center rounded-full px-3.5 text-[15px] font-medium text-navy-2 hover:text-brand">
-            帮助
-          </Link>
-        </nav>
-        <div className="ml-auto flex items-center gap-2">
-          {authed ? (
-            <Link to="/" className={skyBtn('primary', 'md')}>
-              进入工作台
-            </Link>
-          ) : (
-            <>
-              <Link to="/login" className={skyBtn('ghost', 'md', 'px-4')}>
-                登录
-              </Link>
-              <Link to="/register" className={skyBtn('primary', 'md')}>
-                {cta}
-              </Link>
-            </>
-          )}
-        </div>
-      </div>
-    </header>
-  )
-}
-
 /** 首屏左侧：标题、对话卡；访谈问完后对话卡换成品牌定位卡。 */
-function HeroTalk({ chat, trialDays }: { chat: ChatController; trialDays: number }) {
+function HeroTalk({ chat, trialDays, brand, replies }: { chat: ChatController; trialDays: number; brand: string; replies: string[] }) {
   const messages = chat.state?.messages ?? []
   const started = messages.some((m) => m.role === 'user') || chat.busy
   const profile = chat.state?.profile
@@ -128,6 +58,36 @@ function HeroTalk({ chat, trialDays }: { chat: ChatController; trialDays: number
   const compact = started || cardReady
   const guestDisabled = chat.streamError?.code === 'guest_disabled'
   const guestLimited = chat.streamError?.code === 'guest_limit'
+
+  // 首页漏斗：开始聊、拿到定位卡（同一天各记一次，见 lib/track）
+  useEffect(() => {
+    if (started) track('chat_start')
+  }, [started])
+  useEffect(() => {
+    if (cardReady) track('card_ready')
+  }, [cardReady])
+
+  // 定位卡存成图片：带注册二维码，手机上长按保存，电脑上下载
+  const [image, setImage] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  useEffect(() => () => {
+    if (image) URL.revokeObjectURL(image)
+  }, [image])
+  const saveCard = async () => {
+    if (!profile?.card || saving) return
+    setSaving(true)
+    setSaveError('')
+    try {
+      const blob = await brandCardImage({ profile, card: profile.card, brand, registerUrl: cardRegisterUrl() })
+      setImage(URL.createObjectURL(blob))
+      track('card_save')
+    } catch {
+      setSaveError('图片没生成出来，再点一次试试。')
+    } finally {
+      setSaving(false)
+    }
+  }
 
   return (
     <div className="min-w-0">
@@ -173,6 +133,10 @@ function HeroTalk({ chat, trialDays }: { chat: ChatController; trialDays: number
                   <Link to="/register" className={skyBtn('primary', 'lg')}>
                     注册，让团队开工
                   </Link>
+                  <button type="button" onClick={() => void saveCard()} disabled={saving} className={skyBtn('outline', 'lg')}>
+                    <Download className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden />
+                    {saving ? '正在生成图片' : '存成图片'}
+                  </button>
                   <Link to="/login" className="text-[14px] font-medium text-navy underline">
                     已有账号，登录
                   </Link>
@@ -181,9 +145,29 @@ function HeroTalk({ chat, trialDays }: { chat: ChatController; trialDays: number
                   注册后马上送你本周的选题和 3 条可以直接发的图文。
                   {trialDays > 0 && `试用 ${trialDays} 天，不用付款。`}
                 </p>
+                {saveError && (
+                  <p role="alert" className="mt-2 text-[14px] leading-6 text-[#b42318]">
+                    {saveError}
+                  </p>
+                )}
               </div>
             }
           />
+          <Sheet
+            open={!!image}
+            onOpenChange={(v) => !v && setImage(null)}
+            title="定位卡图片"
+            description="手机上长按图片保存到相册，电脑上点下载。图片底部的二维码，扫了就能注册。"
+            footer={
+              image && (
+                <a href={image} download="品牌定位卡.png" className={skyBtn('primary', 'md')}>
+                  下载图片
+                </a>
+              )
+            }
+          >
+            {image && <img src={image} alt="品牌定位卡图片" className="w-full rounded-xl ring-1 ring-mist" />}
+          </Sheet>
           {chat.reset && (
             <button type="button" onClick={chat.reset} className="mt-4 rounded text-[14px] text-navy-2 underline hover:text-brand cursor-pointer">
               说得不准？重新聊一次
@@ -207,7 +191,7 @@ function HeroTalk({ chat, trialDays }: { chat: ChatController; trialDays: number
                   onSend={chat.send}
                   busy={chat.busy}
                   disabled={chat.loading}
-                  suggestions={started ? undefined : QUICK_REPLIES}
+                  suggestions={started ? undefined : replies}
                   placeholder={started ? '接着说' : '比如：我在小区门口开花店'}
                   cta={started ? undefined : '开始聊'}
                 />
@@ -337,8 +321,16 @@ export default function SkyLanding() {
   const brand = site?.brand?.name || '脉客星球'
   const trialDays = site?.register?.trial_days ?? 0
   const chat = useGuestChat()
-  const [industry, setIndustry] = useState(INDUSTRIES[0].key)
+  // 从行业页 /for/<行业> 点回来时带着 ?industry=，手机里先放那个行业的示例，快捷回复把那个行业排第一
+  const [params] = useSearchParams()
+  const [industry, setIndustry] = useState(() => industryPage(params.get('industry') ?? undefined)?.key ?? INDUSTRIES[0].key)
   const sample = INDUSTRIES.find((i) => i.key === industry) ?? INDUSTRIES[0]
+  const say = industryPage(industry)?.say
+  const replies = say ? [say, ...QUICK_REPLIES.filter((r) => r !== say)].slice(0, QUICK_REPLIES.length) : QUICK_REPLIES
+
+  useEffect(() => {
+    track('visit')
+  }, [])
 
   // 这一页挂着的时候，页面底色和滚动条换成蓝调；离开时还原
   useEffect(() => {
@@ -365,13 +357,13 @@ export default function SkyLanding() {
 
   return (
     <div className="sky min-h-screen">
-      <Header brand={brand} authed={!!user} cta={trialDays > 0 ? '免费试用' : '注册'} />
+      <SkyHeader brand={brand} authed={!!user} cta={trialDays > 0 ? '免费试用' : '注册'} nav={NAV} />
 
       <main>
         <div className="sky-ground -mt-[68px] pt-[68px]">
           <div className="mx-auto grid max-w-[1240px] gap-x-10 gap-y-10 px-5 pb-14 pt-8 sm:px-8 lg:grid-cols-[minmax(0,1fr)_420px] lg:pb-16 lg:pt-10 xl:grid-cols-[minmax(0,1fr)_500px] xl:gap-x-14">
             <div className="order-1 min-w-0 lg:self-center">
-              <HeroTalk chat={chat} trialDays={trialDays} />
+              <HeroTalk chat={chat} trialDays={trialDays} brand={brand} replies={replies} />
             </div>
             {/* 左边变高（对话、定位卡）时，手机跟着滚动停在视口里 */}
             <div ref={stageRef} className="order-3 min-w-0 scroll-mt-24 lg:sticky lg:top-[84px] lg:order-2 lg:self-start">
@@ -405,6 +397,7 @@ export default function SkyLanding() {
                   <p className="max-w-[40em] pb-5 text-[15px] leading-7 text-navy-2">{f.a}</p>
                 </details>
               ))}
+              <ContactLine tone="card" />
             </div>
           </section>
         </div>
@@ -424,26 +417,7 @@ export default function SkyLanding() {
         </div>
       </section>
 
-      <footer className="bg-white">
-        <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-4 px-5 py-7 text-[14px] text-navy-2 sm:px-8">
-          <div className="flex items-center gap-2.5">
-            <SkyMark size={22} />
-            <span className="font-semibold text-navy">{brand}</span>
-            <span>你的 AI 营销团队</span>
-          </div>
-          <div className="flex items-center gap-6">
-            <Link to="/agreement/user" className="hover:text-brand">
-              用户协议
-            </Link>
-            <Link to="/agreement/privacy" className="hover:text-brand">
-              隐私政策
-            </Link>
-            <Link to="/help" className="hover:text-brand">
-              帮助与客服
-            </Link>
-          </div>
-        </div>
-      </footer>
+      <SkyFooter brand={brand} />
     </div>
   )
 }

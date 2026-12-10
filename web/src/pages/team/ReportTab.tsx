@@ -1,12 +1,13 @@
 /** 战报：每天一条。左边是选中那天的数字和折合工时，右边是最近 7 天，点一天看那天的。数字都来自接口。 */
 
-import { Check, ChevronDown, MessageCircle, PenLine, Send, UserRoundSearch } from 'lucide-react'
+import { Check, ChevronDown, Handshake, MessageCircle, PenLine, Send, UserRoundSearch } from 'lucide-react'
 import { useRef, useState, type ComponentType } from 'react'
 
 import { ErrorState, Skeleton } from '@/components/ui/feedback'
 import { dayFromIso, minutesLabel } from '@/lib/calendar'
 import { cn } from '@/lib/cn'
-import type { Report, ReportDay } from '@/lib/studio'
+import { PLATFORM_NAMES } from '@/lib/labels'
+import type { Report, ReportDay, ReportTopContent } from '@/lib/studio'
 import { useReport, useReportRecent } from '@/lib/studioQueries'
 
 function Stat({
@@ -74,9 +75,45 @@ function SavedTime({ report }: { report: Report }) {
   )
 }
 
+/** 最近 7 天带来客人最多的内容。自己发的那几条，策划排选题时会多往这个方向做。 */
+function TopContent({ items }: { items: ReportTopContent[] }) {
+  if (!items.length) return null
+  const anyOurs = items.some((t) => t.ours)
+  return (
+    <section aria-label="带来客人最多的内容" className="rounded-xl bg-ground p-4">
+      <h3 className="text-[14px] font-bold leading-6 text-navy">最近 7 天带来客人最多的内容</h3>
+      <ol className="mt-2 space-y-2.5">
+        {items.map((t, i) => (
+          <li key={`${t.platform}-${i}`} className="flex gap-3 text-[14px] leading-[22px]">
+            <span className="sky-num w-4 shrink-0 text-navy-3">{i + 1}</span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                {t.url ? (
+                  <a href={t.url} target="_blank" rel="noreferrer" className="min-w-0 font-semibold text-navy hover:text-brand">
+                    {t.title}
+                  </a>
+                ) : (
+                  <span className="min-w-0 font-semibold text-navy">{t.title}</span>
+                )}
+                {!t.ours && <span className="pill">别人的帖子</span>}
+              </div>
+              <p className="text-[13px] leading-5 text-navy-2">
+                {PLATFORM_NAMES[t.platform] || t.platform} · 带来 {t.leads} 位客人{t.won > 0 ? `，成交 ${t.won} 位` : ''}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-2.5 text-[12px] leading-[18px] text-navy-3">
+        {anyOurs ? '你自己发的这几条，策划排下一批选题时会多往这个方向做。' : '标着「别人的帖子」的，是获客去看的同行内容，可以参考它们的话题。'}
+      </p>
+    </section>
+  )
+}
+
 function DayReport({ report, isToday }: { report: Report; isToday: boolean }) {
   const day = dayFromIso(report.day)
-  const empty = !report.produced && !report.published && !report.replies && !report.leads
+  const empty = !report.produced && !report.published && !report.replies && !report.leads && !report.won
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -93,7 +130,7 @@ function DayReport({ report, isToday }: { report: Report; isToday: boolean }) {
         </p>
       ) : (
         <div className="mt-4 space-y-4">
-          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-5">
             <Stat icon={PenLine} value={report.produced} label="做好内容" />
             <Stat icon={Send} value={report.published} label="发出去" />
             <Stat icon={MessageCircle} value={report.replies} label="回复评论" />
@@ -103,6 +140,7 @@ function DayReport({ report, isToday }: { report: Report; isToday: boolean }) {
               label="新线索"
               note={report.qualified > 0 ? `${report.qualified} 位有意向` : undefined}
             />
+            <Stat icon={Handshake} value={report.won ?? 0} label="成交" note="在客户页标成成交的" />
           </dl>
 
           {!!report.highlights?.length && (
@@ -115,6 +153,8 @@ function DayReport({ report, isToday }: { report: Report; isToday: boolean }) {
               ))}
             </ul>
           )}
+
+          <TopContent items={report.top_content ?? []} />
 
           <SavedTime report={report} />
         </div>

@@ -24,9 +24,24 @@ class User(Base):
     agent_level: Mapped[int] = mapped_column(SmallInteger, default=0)
     agent_rate_bp: Mapped[int | None] = mapped_column(Integer)
     invite_code: Mapped[str | None] = mapped_column(String(16), unique=True)
+    # 注册来源（第一次进站时记下的 utm、来源网址、落地页），见 api/growth/service.py
+    signup_source: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = now_col()
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime)
     last_login_ip: Mapped[str | None] = mapped_column(String(45))
+
+class FunnelEvent(Base):
+    """首页漏斗事件：打开、开始聊、拿到定位卡、存定位卡图片、注册。每个访客每种事件每天只记一次。"""
+    __tablename__ = 'funnel_events'
+    __table_args__ = (UniqueConstraint('day', 'visitor_id', 'event', name='uq_funnel_once'), Index('ix_funnel_day_event', 'day', 'event'))
+    id: Mapped[int] = mapped_column(ID, primary_key=True, autoincrement=True)
+    day: Mapped[str] = mapped_column(String(10))                 # 北京时间日期
+    visitor_id: Mapped[str] = mapped_column(String(40))
+    event: Mapped[str] = mapped_column(String(16))
+    user_id: Mapped[int | None] = mapped_column(ID)
+    path: Mapped[str | None] = mapped_column(String(200))
+    source: Mapped[str | None] = mapped_column(String(60))       # 归类后的来源，比如 utm:xhs、ref:baidu.com、direct
+    created_at: Mapped[datetime] = now_col()
 
 class UserSession(Base):
     __tablename__ = 'user_sessions'

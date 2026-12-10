@@ -1,5 +1,5 @@
-import { AudioLines, BookmarkPlus, FileImage, FileVideo, Loader2, Play, RotateCcw, Search, Sparkles, Trash2, Upload, Wand2, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { AudioLines, BookmarkPlus, FileImage, FilePlus2, FileVideo, Loader2, Play, RotateCcw, Search, Sparkles, Trash2, Upload, Wand2, X } from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 
@@ -8,6 +8,7 @@ import { Button, LinkButton } from '@/components/ui/button'
 import { Segmented } from '@/components/ui/controls'
 import { Empty, ErrorState, Notice, ProgressBar, Skeleton, toast } from '@/components/ui/feedback'
 import { Field, Input, TagInput } from '@/components/ui/form'
+import { useImageViewer } from '@/components/ui/ImageViewer'
 import { Drawer, useConfirm } from '@/components/ui/overlay'
 import { api, ApiError, mediaUrl } from '@/lib/api'
 import {
@@ -36,6 +37,22 @@ import { findGenerationOfAsset, genErrorText, studioPath, useGenActions } from '
 import type { Asset } from '@/lib/studio'
 import { studioKeys, useAssets, useAssetUsage } from '@/lib/studioQueries'
 import { AssetVideo } from '@/pages/studio/GenMedia'
+import type { ContentPreset } from '@/components/content/ContentStudioSheet'
+
+// 做内容的弹窗和内容详情都是点了才用得上的，按需加载
+const ContentStudioSheet = lazy(() => import('@/components/content/ContentStudioSheet'))
+const ContentDrawer = lazy(() => import('@/components/studio/ContentDrawer').then((m) => ({ default: m.ContentDrawer })))
+
+/** 用一份素材做内容时预填的主题：取 AI 描述的第一句，没有就空着让商家写 */
+function presetTopic(asset: Asset): string {
+  const first = (asset.description || '').split(/[。！？!?\n]/)[0]?.trim() ?? ''
+  return first.slice(0, 60)
+}
+
+/** 这份素材能不能直接拿去做内容：图片和视频可以；AI 还在处理的先等等 */
+function canMakeContent(asset: Asset): boolean {
+  return (asset.kind === 'image' || asset.kind === 'video') && asset.status !== 'processing'
+}
 
 /**
  * 把一张 AI 草稿存进素材库（契约第 27 节）。存的接口是按生成任务走的，所以先找出它是哪条任务出的。
@@ -286,14 +303,40 @@ function AssetPreview({ asset }: { asset: Asset }) {
       </div>
     )
   }
+  return <ImagePreview src={mediaUrl(asset.url)} alt={asset.description || asset.name} />
+}
+
+/** 素材详情里的图片：点一下全屏看原图（叠在抽屉上面，关掉回到抽屉）。 */
+function ImagePreview({ src, alt }: { src: string; alt: string }) {
+  const viewer = useImageViewer()
   return (
-    <a href={mediaUrl(asset.url)} target="_blank" rel="noreferrer" className="block bg-ground" aria-label="在新窗口看原图">
-      <img src={mediaUrl(asset.url)} alt={asset.description || asset.name} className="mx-auto block max-h-[60vh] w-auto max-w-full object-contain" />
-    </a>
+    <>
+      <button
+        type="button"
+        onClick={() => viewer.open([{ src, alt }])}
+        className="block w-full cursor-zoom-in bg-ground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
+        aria-label="全屏看原图"
+        title="点开全屏看"
+      >
+        <img src={src} alt={alt} className="mx-auto block max-h-[60vh] w-auto max-w-full object-contain" />
+      </button>
+      {viewer.node}
+    </>
   )
 }
 
-function AssetDrawer({ asset, onClose, onDeleted }: { asset: Asset | null; onClose: () => void; onDeleted: (id: number) => void }) {
+function AssetDrawer({
+  asset,
+  onClose,
+  onDeleted,
+  onMakeContent,
+}: {
+  asset: Asset | null
+  onClose: () => void
+  onDeleted: (id: number) => void
+  /** 用这份素材马上做一条内容 */
+  onMakeContent: (asset: Asset) => void
+}) {
   const qc = useQueryClient()
   const confirm = useConfirm()
   // 没动过时跟着最新数据走（识别完成后标签会自己出现）；动过之后保留商家的修改
@@ -370,6 +413,17 @@ function AssetDrawer({ asset, onClose, onDeleted }: { asset: Asset | null; onClo
                 删掉
               </Button>
               <div className="flex flex-wrap items-center gap-2">
+                {(asset.kind === 'image' || asset.kind === 'video') && (
+                  <Button
+                    variant="secondary"
+                    icon={<FilePlus2 className="h-4 w-4" />}
+                    disabled={!canMakeContent(asset) || !!busy}
+                    title={canMakeContent(asset) ? (asset.kind === 'video' ? '用这段视频马上做一条内容' : '用这张图马上做一条图文') : 'AI 还在看这份素材，过一会儿再来'}
+                    onClick={() => onMakeContent(asset)}
+                  >
+                    用它做内容
+                  </Button>
+                )}
                 {asset.kind === 'image' && asset.status !== 'failed' && (
                   <LinkButton to={studioPath({ kind: 'image', ref: asset.id })} variant="outline" icon={<Wand2 className="h-4 w-4" />} title="去生成工作台，把这张图当参考图">
                     用它生成
@@ -567,6 +621,9 @@ export default function Assets() {
   const [uploads, setUploads] = useState<UploadItem[]>([])
   const [fresh, setFresh] = useState<Asset[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  // 用素材做内容：先开做内容的弹窗（素材预先选好），提交后打开新内容的详情看制作进度
+  const [making, setMaking] = useState<ContentPreset | null>(null)
+  const [madeId, setMadeId] = useState<number | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const controllers = useRef(new Map<string, AbortController>())
   const started = useRef(new Set<string>())
@@ -889,7 +946,32 @@ export default function Assets() {
         asset={selected}
         onClose={() => setSelectedId(null)}
         onDeleted={(id) => setFresh((list) => list.filter((asset) => asset.id !== id))}
+        onMakeContent={(asset) => {
+          setSelectedId(null)
+          setMaking(asset.kind === 'video' ? { topic: presetTopic(asset), video: asset } : { topic: presetTopic(asset), images: [asset] })
+        }}
       />
+      {making && (
+        <Suspense fallback={null}>
+          <ContentStudioSheet
+            open
+            preset={making}
+            onOpenChange={(v) => !v && setMaking(null)}
+            onCreated={(c) => {
+              // 做内容会用到这份素材（草稿会被存进素材库），「用过几次」和草稿列表要跟着变
+              void qc.invalidateQueries({ queryKey: studioKeys.assets })
+              void qc.invalidateQueries({ queryKey: studioKeys.assetUsage })
+              void qc.invalidateQueries({ queryKey: ['workspace'] })
+              setMadeId(c.id)
+            }}
+          />
+        </Suspense>
+      )}
+      {madeId !== null && (
+        <Suspense fallback={null}>
+          <ContentDrawer id={madeId} onClose={() => setMadeId(null)} />
+        </Suspense>
+      )}
     </div>
   )
 }

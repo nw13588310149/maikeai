@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { api, ApiError, deviceId } from '@/lib/api'
 import { useAuth, useSite } from '@/lib/auth'
 import { cn } from '@/lib/cn'
+import { signupSource, visitorId } from '@/lib/track'
 import type { User } from '@/lib/types'
 
 import { AuthAlert, AuthForm, AuthGroup, AuthInput, AuthRow, AuthTitle } from './AuthLayout'
@@ -98,6 +99,8 @@ export default function Register() {
         captcha_code: captchaCode,
         device_id: deviceId(),
         agree,
+        source: signupSource(),
+        visitor_id: visitorId(),
       })
       try { localStorage.removeItem(INVITE_KEY) } catch { /* 忽略 */ }
       // 注册成功后进入助手页（/），由上面的 Navigate 跳转

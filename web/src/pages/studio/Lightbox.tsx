@@ -7,11 +7,12 @@
  * 它的缩放手势、代码片段、花费折算没有搬，弹层用的是本项目的 Sheet。
  */
 
-import { BookmarkCheck, BookmarkPlus, ChevronLeft, ChevronRight, Clapperboard, Copy, Download, FilePlus2, ImagePlus } from 'lucide-react'
-import { useEffect } from 'react'
+import { BookmarkCheck, BookmarkPlus, ChevronLeft, ChevronRight, Clapperboard, Copy, Download, FilePlus2, ImagePlus, Maximize2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/feedback'
+import { ImageViewer } from '@/components/ui/ImageViewer'
 import { Sheet } from '@/components/ui/overlay'
 import { mediaUrl } from '@/lib/api'
 import { whenLabel } from '@/lib/calendar'
@@ -46,6 +47,8 @@ export default function Lightbox({
   const result = g.results[at]
   const isVideo = result?.kind === 'video'
   const modelName = options?.models.find((m) => m.id === g.model)?.name ?? g.model
+  // 全屏看图：和这里共用同一个「第几张」，在全屏里切换，关掉后停在同一张
+  const [fullscreen, setFullscreen] = useState(false)
 
   // 左右方向键切换；焦点在输入框或视频上时不抢它们的按键
   useEffect(() => {
@@ -103,7 +106,20 @@ export default function Lightbox({
               {isVideo ? (
                 <AssetVideo key={result.id} asset={result} autoStart fit="contain" />
               ) : (
-                <img key={result.id} src={mediaUrl(result.url)} alt={`${g.prompt.slice(0, 40)}，第 ${at + 1} 张`} className="max-h-full max-w-full object-contain" />
+                <button type="button" onClick={() => setFullscreen(true)} aria-label="全屏看这张" className="flex h-full w-full cursor-zoom-in items-center justify-center">
+                  <img key={result.id} src={mediaUrl(result.url)} alt={`${g.prompt.slice(0, 40)}，第 ${at + 1} 张`} className="max-h-full max-w-full object-contain" />
+                </button>
+              )}
+              {!isVideo && (
+                <button
+                  type="button"
+                  onClick={() => setFullscreen(true)}
+                  aria-label="全屏看图"
+                  title="全屏看图"
+                  className="pressable hit absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-white text-navy shadow-float-sm hover:text-brand cursor-pointer"
+                >
+                  <Maximize2 className="h-4 w-4" aria-hidden />
+                </button>
               )}
               {/* 演示片段的画面里自带「演示」两个字，视频就不再叠一个角标 */}
               {g.demo && !isVideo && <DemoBadge className="left-3 top-3" />}
@@ -205,6 +221,14 @@ export default function Lightbox({
         <p className="py-8 text-center text-[14px] leading-[22px] text-navy-2">这个结果已经删掉了。</p>
       )}
       {actions.confirmNode}
+      {!isVideo && (
+        <ImageViewer
+          images={g.results.map((r, i) => ({ src: mediaUrl(r.url), alt: `${g.prompt.slice(0, 40)}，第 ${i + 1} 张` }))}
+          index={fullscreen ? at : null}
+          onIndex={onIndex}
+          onClose={() => setFullscreen(false)}
+        />
+      )}
     </Sheet>
   )
 }

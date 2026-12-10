@@ -305,6 +305,8 @@ export interface AccountLoginJob {
   stage?: LoginStage
   /** 回传不了二维码时为 null，界面退回「到那台电脑上扫码」的说法 */
   qr?: LoginQr | null
+  /** 脉客助手给商家的一句话（比如「点登录框右上角的小图标切到扫码」「平台要求再验证一次」）。只在任务进行中给，旧后端没有 */
+  hint?: string | null
 }
 
 export interface AccountDetail extends Account {

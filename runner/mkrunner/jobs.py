@@ -543,9 +543,9 @@ class JobRunner:
         job_id = job.get("id")
         token = job.get("lease_token") or ""
 
-        async def report(stage: str, qr_png: bytes | None, surface: str | None) -> None:
+        async def report(stage: str, qr_png: bytes | None, surface: str | None, reason: str | None = None) -> None:
             try:
-                await self.client.progress(job_id, token, stage, qr_png=qr_png, surface=surface)
+                await self.client.progress(job_id, token, stage, qr_png=qr_png, surface=surface, reason=reason)
             except (NetworkError, ApiError, LeaseLost) as exc:
                 log.info("任务 %s 的进度 %s 没有报上去: %s", job_id, stage, exc.__class__.__name__)
 

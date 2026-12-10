@@ -457,9 +457,23 @@ export interface Report {
   replies: number
   leads: number
   qualified: number
+  /** 这一天标成成交的客人数 */
+  won: number
   saved_minutes: number
   basis: ReportBasis[]
   highlights: string[]
+  /** 截至这一天的最近 7 天，带来客人最多的内容（最多 3 条） */
+  top_content: ReportTopContent[]
+}
+
+export interface ReportTopContent {
+  title: string
+  platform: string
+  url: string | null
+  /** 是不是自己发的；不是的话是获客去看的别人的帖子 */
+  ours: boolean
+  leads: number
+  won: number
 }
 
 export interface ReportDay {

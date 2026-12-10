@@ -48,6 +48,7 @@ def downlines(page: int = Query(1, ge=1), size: int = Query(20, ge=1, le=50), us
     q = select(User).where(User.parent_id == user.id)
     total = db.scalar(select(func.count()).select_from(q.subquery())) or 0
     rows = db.scalars(q.order_by(User.id.desc()).offset((page - 1) * size).limit(size)).all()
+    first = service.first_published(db, [u.id for u in rows])
     items = []
     for u in rows:
         contrib = db.scalar(select(func.coalesce(func.sum(Commission.amount_cents), 0)).where(
@@ -57,7 +58,9 @@ def downlines(page: int = Query(1, ge=1), size: int = Query(20, ge=1, le=50), us
             Order.pay_channel.notin_(["balance", "cardkey", "admin", "mock", "invite"]))) or 0
         items.append({"id": u.id, "name": u.nickname or mask_phone(u.phone) or u.username, "joined_at": iso(u.created_at),
                       "agent_level": u.agent_level, "rate_bp": service.rate_of(db, u) if u.agent_level else None,
-                      "paid_cents": int(paid), "commission_cents": int(contrib)})
+                      "paid_cents": int(paid), "commission_cents": int(contrib),
+                      # 发出第一条内容才算真的用起来了（契约里启动清单的最后一步）
+                      "activated": u.id in first, "first_published_at": iso(first.get(u.id))})
     return {"total": total, "page": page, "items": items}
 
 

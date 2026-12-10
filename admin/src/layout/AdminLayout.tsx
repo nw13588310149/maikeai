@@ -1,6 +1,6 @@
 import {
   AimOutlined, ApiOutlined, ApartmentOutlined, AppstoreOutlined, AuditOutlined, BankOutlined, BarChartOutlined,
-  ControlOutlined, CreditCardOutlined, DashboardOutlined, DesktopOutlined, ExportOutlined, KeyOutlined,
+  ControlOutlined, CreditCardOutlined, DashboardOutlined, DesktopOutlined, ExportOutlined, FunnelPlotOutlined, KeyOutlined,
   LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, MoonOutlined, ReconciliationOutlined, ScheduleOutlined,
   SettingOutlined, ShoppingCartOutlined, SunOutlined, TeamOutlined, ThunderboltOutlined, UserOutlined, WalletOutlined,
 } from '@ant-design/icons'
@@ -22,6 +22,7 @@ interface Item { path: string; label: string; icon: ReactNode; admin?: boolean; 
 const GROUPS: { label: string; items: Item[] }[] = [
   { label: '概览', items: [
     { path: '/', label: '看板', icon: <DashboardOutlined /> },
+    { path: '/growth', label: '获客转化', icon: <FunnelPlotOutlined />, admin: true },
   ] },
   { label: '客户', items: [
     { path: '/users', label: '用户', icon: <TeamOutlined /> },

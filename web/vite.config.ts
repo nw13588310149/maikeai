@@ -2,6 +2,8 @@ import legacy from '@vitejs/plugin-legacy'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 
+import { seoPages } from './seo.plugin'
+
 const VERSION = process.env.APP_VERSION || new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12)
 
 /** 构建时输出 version.json，前端轮询它判断是否有新版本。 */
@@ -23,6 +25,7 @@ export default defineConfig({
       ? [legacy({ targets: ['iOS >= 13', 'Android >= 7', 'Chrome >= 64', 'Safari >= 13'], modernPolyfills: true })]
       : []),
     versionFile(),
+    seoPages(),
   ],
   resolve: { alias: { '@': '/src' } },
   server: {

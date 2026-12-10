@@ -77,6 +77,9 @@ DEFAULTS = {
     # 发布页有没有 AI 声明、功能引导卡；联想列表里故意没有的话题。
     "declare": True,
     "guide": False,
+    # 创作平台登录页：class 带参考仓库里的类名，plain 类名全是随机的（见 creator_login.html）；扫码确认后要不要再短信验证。
+    "creator_switch": "class",
+    "creator_verify": False,
     "no_topic": [],
     # 推荐流第几页之后接口要求安全验证（0 表示不会）；推荐流直接报频繁。
     "feed_risk_after": 0,

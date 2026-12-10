@@ -5,12 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#ffffff" />
     <meta name="format-detection" content="telephone=no" />
-    <meta name="description" content="说几句你的生意，脉客星球替你策划选题、做图文和视频、定时发到抖音和小红书、在评论区找客户。你只管拍板。" />
-    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <!-- 标题、描述、canonical、分享标签由 vite.config.ts 的 seoPages() 按页面填进来；行业页在构建时另外生成 -->
+    <!--seo-head-->
     <title>脉客星球 · 你的 AI 营销团队</title>
+    <meta name="description" content="说几句你的生意，脉客星球替你策划选题、做图文和视频、定时发到抖音和小红书、在评论区找客户。你只管拍板。" />
+    <!--/seo-head-->
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- 已登录的人打开时不显示下面那段给爬虫看的静态内容，免得闪一下官网 -->
+    <script>try{if(localStorage.getItem('mk_token'))document.documentElement.classList.add('mk-authed')}catch(e){}</script>
+    <style>.mk-authed #seo-static{display:none}</style>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- 微信里分享链接时会取页面里第一张够大的图当缩略图 -->
+    <div style="display:none"><img src="/og.png" alt="" width="1200" height="630" /></div>
+    <div id="root"><!--seo-body--><!--/seo-body--></div>
     <noscript>请开启 JavaScript 后使用。</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>

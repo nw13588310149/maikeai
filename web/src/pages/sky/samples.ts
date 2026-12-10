@@ -15,6 +15,7 @@ import roleCreator from '@/assets/sky/role-creator.jpg'
 import roleEngager from '@/assets/sky/role-engager.jpg'
 import rolePlanner from '@/assets/sky/role-planner.jpg'
 import rolePublisher from '@/assets/sky/role-publisher.jpg'
+import { INDUSTRY_PAGES } from '@/seo/pages'
 
 export interface IndustrySample {
   key: string
@@ -31,63 +32,20 @@ export interface IndustrySample {
   slot: string
 }
 
-export const INDUSTRIES: IndustrySample[] = [
-  {
-    key: 'cafe',
-    label: '餐饮咖啡',
-    image: catCafe,
-    focus: '40% 62%',
-    shop: '街角咖啡',
-    title: '带电脑来坐一下午，这三个位置最舒服',
-    body: '靠窗第二桌下午两点以后不晒，插座就在桌腿边。一杯美式可以坐一下午，续杯半价。',
-    tags: ['社区咖啡店', '办公友好'],
-    slot: '今天 12:00',
-  },
-  {
-    key: 'beauty',
-    label: '美业美发',
-    image: catBeauty,
-    focus: '60% 45%',
-    shop: '阿雯造型',
-    title: '直发想烫卷，先看这三种卷度',
-    body: '大卷显温柔，适合过肩长发；羊毛卷蓬松，但要每天打理。拿不准就带照片来，动剪刀之前先商量。',
-    tags: ['烫发', '发型参考'],
-    slot: '今晚 20:00',
-  },
-  {
-    key: 'edu',
-    label: '教育培训',
-    image: catEdu,
-    focus: '50% 40%',
-    shop: '小树课堂',
-    title: '三年级数学总粗心？先看是不是这两个原因',
-    body: '一是草稿太乱，抄错数；二是题目只读了一半。每天十分钟读题练习，比多刷几页题管用。',
-    tags: ['小学数学', '学习习惯'],
-    slot: '今晚 19:30',
-  },
-  {
-    key: 'local',
-    label: '本地服务',
-    image: catLocal,
-    focus: '50% 22%',
-    shop: '安心家电清洗',
-    title: '空调一开有味道？拆开给你看里面',
-    body: '滤网一个夏天不洗，灰能积这么厚。上门清洗一台大约四十分钟，洗完当场开机给你闻。',
-    tags: ['空调清洗', '上门服务'],
-    slot: '明天 08:00',
-  },
-  {
-    key: 'retail',
-    label: '商品零售',
-    image: catRetail,
-    focus: '60% 50%',
-    shop: '半日杂货',
-    title: '新到一批手作陶杯，每只都不一样',
-    body: '釉色是在窑里自己流出来的，没有两只相同。喝茶喝咖啡都合适，周末到店可以上手挑。',
-    tags: ['手作陶瓷', '杂货店'],
-    slot: '周六 10:00',
-  },
-]
+const INDUSTRY_IMAGES: Record<string, string> = { cafe: catCafe, beauty: catBeauty, edu: catEdu, local: catLocal, retail: catRetail }
+
+/** 文字在 seo/pages.ts（行业页的预渲染也用它），这里配上图片。 */
+export const INDUSTRIES: IndustrySample[] = INDUSTRY_PAGES.map((p) => ({
+  key: p.key,
+  label: p.label,
+  image: INDUSTRY_IMAGES[p.key],
+  focus: p.focus,
+  shop: p.shop,
+  title: p.title,
+  body: p.body,
+  tags: p.tags,
+  slot: p.slot,
+}))
 
 /** 「发出第一条」那一段：抖音上的一条示例视频 */
 export const VIDEO_SAMPLE = {

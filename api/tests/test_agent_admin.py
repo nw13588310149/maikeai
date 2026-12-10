@@ -218,7 +218,7 @@ def test_merchant_secrets_never_returned(client, db):
     bad = {**body, "config": {**ALI_CFG, "app_private_key": "not-a-key"}}
     assert client.put(f"/api/v1/admin/merchants/{m['id']}", json=bad, headers=admin["h"]).status_code == 400
     meta = client.get("/api/v1/admin/merchants", headers=admin["h"]).json()
-    assert {c["code"] for c in meta["channels"]} == {"alipay", "wechat", "wechatAppPay", "shengpay", "lakalapay"}
+    assert {c["code"] for c in meta["channels"]} == {"alipay", "alipayVibe", "wechat", "wechatAppPay", "shengpay", "lakalapay"}
 
 
 def test_bank_confirm_and_report(client, db):

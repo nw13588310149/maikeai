@@ -67,6 +67,7 @@ const SCHEMA: Record<string, Section> = {
     { k: 'cloud_seat_cents_30d', label: '云端执行位加购单价（元 / 30 天）', kind: 'yuan', hint: '商家单独加购云端运行位时每个席位 30 天的价格' },
     { k: 'remind_days', label: '到期前提醒（天，逗号分隔）', kind: 'intlist', hint: '例：3,1,0' },
     { k: 'refund_prorate', label: '退款按剩余天数折算', kind: 'bool' },
+    { k: 'alipay_only', label: '收银台只用支付宝', kind: 'bool', hint: '开着时收银台只显示支付宝；微信、银行转账、余额支付都不显示，下面的「允许余额支付」也不生效' },
     { k: 'balance_pay_enabled', label: '允许余额支付', kind: 'bool' },
     { k: 'recharge_enabled', label: '开放余额充值', kind: 'bool' },
     { k: 'min_recharge_cents', label: '单次最低充值（元）', kind: 'yuan' },

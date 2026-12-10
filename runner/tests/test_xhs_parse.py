@@ -205,7 +205,7 @@ def test_fit_post_truncates_to_platform_limits():
 
 def test_urls(monkeypatch):
     assert urls.home() == "http://127.0.0.1:9/explore"
-    expected = "http://127.0.0.1:9/search_result?keyword=%E9%9C%B2%E8%90%A5+%E8%A3%85%E5%A4%87&source=web_search_result_notes"
+    expected = "http://127.0.0.1:9/search_result?keyword=%E9%9C%B2%E8%90%A5+%E8%A3%85%E5%A4%87&source=web_explore_feed&type=51"
     assert urls.search("露营 装备") == expected
     assert urls.profile("u1") == "http://127.0.0.1:9/user/profile/u1"
     assert urls.publish() == "http://127.0.0.2:9/publish/publish?source=official"

@@ -50,6 +50,7 @@
 - 2026-12-09 这几轮的改动已提交并推送到 GitHub（提交人沿用首次提交的身份，这台电脑没配 git 的姓名邮箱）。脉客助手版本号升到 0.4.3 并打好了 Windows 包：`python tools/pack_runner.py --python-embed <嵌入式 Python 3.13.5 的 zip> --wheels <依赖包目录> --server https://maikeai.cn --verify`，产物在 `var/dist/`（不进 git）。两样输入在 `.mygw/tasks/pack/`，依赖包用 `pip download -r runner/requirements.txt --only-binary=:all: --platform win_amd64 --python-version 3.13.5` 下。还没传到服务器、没在这台电脑上重装。
 - 2026-12-09 已上线。服务器是阿里云上的一台 Linux，项目在 `/opt/maike`（不是 git 仓库，文件属于 maike 用户，Python 3.12），systemd 服务是 maike-api、maike-worker、maike-media、maike-runner、maike-fakesite，Caddy 把 maikeai.cn 转到 127.0.0.1:8100，网页用的是 `web/dist`，脉客助手安装包和 `runner-latest.json` 在 `var/dist`。上线做法：本机 `npm run build` 后把 api、runner/mkrunner、web/dist 打成压缩包传上去，服务器上先备份代码和数据库到 `var/backup/`，再 rsync、重启四个服务、查健康，脚本留在 `.mygw/tasks/remote/deploy.sh`。登录用的是用户在网页终端里授权的一把专用钥匙（在用户电脑的 .ssh 目录里，叫 maikeai_deploy）。版本信息文件里 Mac 的两项要保留，Mac 包这次没重打，还是 0.4.2。
 - 2026-12-09 线上账号已按用户要求改好：引导话换成带 jinhangyun.cn 的、去掉默认附图，358 条已批准的旧回复批量改了文案并去掉图（原文备份在 `.mygw/tasks/`）。用户电脑上的脉客助手还是 0.4.2、没开：一开就会开始真发，要用户点头。
+- 2026-12-10 用户要求所有 AI 生图、生视频改走聚合站 kdaiapi（https://kdaiapi.com，文档 https://kdaiapi.com/reference）。新文件 `api/media/kdai.py`、`api/media/tests/test_kdai.py`；型号带斜杠的走聚合站，内置模型清单 `DEFAULT_GEN_MODELS` 全换成聚合站的 6 个（Seedream 5.5、Nano Banana 2、GPT Image 2、万相 3.0、Seedance 2.5、可灵 3.0 Pro）；后台媒体设置加了聚合站地址和密钥；契约第 20 节已补。每个型号的参数按 `GET /api/models/{型号}` 核对过。后端全部测试过，后台打包过，规则和风格检查和改动前一样（都是原来就有的问题）。聚合站的 API 密钥还没填（环境变量和后台都没有），没有真调过一次。没有提交，没有部署。用户给的聚合站登录账号密码不要记在这里。
 
 ## 踩过的坑
 
@@ -67,3 +68,5 @@
 - 2026-12-09 项目里绝大多数文件是 CRLF 换行，用工具改完要检查有没有混进只有 LF 的行。
 - 2026-12-09 商家端要支持旧版 Safari（iOS 13 起），正则里不能用「向后查看」`(?<!...)`，会在加载时直接报错；用一个不捕获的组吃掉前一个字符来代替。
 - 2026-12-09 团队页的下拉选项 `NativeSelect` 不是原生的 `<select>`，走查脚本里要按按钮上的字去点；获客设置里的引导话、附图要先打开「获客号顺手回复评论」才看得到。
+- 2026-12-10 ffmpeg 不在 `%LOCALAPPDATA%\Programs\ffmpeg\bin` 了（整个目录没了，PATH 里也找不到），媒体合成相关的约 40 条用例会被跳过。要重装就照 12-09 装环境那条去 GitHub 下 win64-gpl 版。
+- 2026-12-10 `tools/check_rules.py`（ingest、sched、api、admin 四组缺用例）和 `tools/check_style.py`（76 个文件 376 处行宽超标）在干净的 HEAD 上就不过，判断改动有没有带进新问题要和 HEAD 比数；`tools/check_parity.py` 要上一级目录里有 `product` 文件夹，这台电脑上没有，跑不了。

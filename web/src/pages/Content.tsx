@@ -25,7 +25,7 @@ import { PageHeader } from '@/components/shell/AppShell'
 import { takeComposeDraft, type ComposeDraft } from '@/components/content/composeDraft'
 import ContentStudioSheet from '@/components/content/ContentStudioSheet'
 import { ProgressSteps } from '@/components/studio/bits'
-import { ContentCoverBox, ContentStagePill, approvedMessage, usePlatformLabel } from '@/components/studio/ContentBits'
+import { ContentCoverBox, ContentStagePill, approvedMessage, approvedNowMessage, usePlatformLabel } from '@/components/studio/ContentBits'
 import { ContentDrawer } from '@/components/studio/ContentDrawer'
 import { RoleAvatar } from '@/components/studio/RoleAvatar'
 import { Button, LinkButton } from '@/components/ui/button'
@@ -104,9 +104,10 @@ function ContentCard({
 }: {
   content: Content
   platformLabel: (code: string) => string
-  approving: boolean
+  /** 正在通过的是哪种：按排期（plan）还是现在发（now） */
+  approving: 'plan' | 'now' | null
   onOpen: (id: number) => void
-  onApprove: (c: Content) => void
+  onApprove: (c: Content, now: boolean) => void
 }) {
   const note = cardNote(content, platformLabel)
   const blocked = content.check?.hits.some((h) => h.level === 'block') ?? false
@@ -144,9 +145,30 @@ function ContentCard({
           (blocked ? (
             <p className="mt-auto pt-3 text-[13px] leading-5 text-danger-deep">文案里有必须改的词，点开改</p>
           ) : (
-            <div className="mt-auto pt-3">
-              <Button size="sm" variant="secondary" block className="relative z-[1]" loading={approving} onClick={() => onApprove(content)}>
+            <div className="mt-auto grid grid-cols-2 gap-2 pt-3">
+              <Button
+                size="sm"
+                variant="secondary"
+                block
+                className="relative z-[1]"
+                loading={approving === 'plan'}
+                disabled={approving === 'now'}
+                title="通过，按排期时段发布"
+                onClick={() => onApprove(content, false)}
+              >
                 通过
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                block
+                className="relative z-[1]"
+                loading={approving === 'now'}
+                disabled={approving === 'plan'}
+                title="不等排期时段，通过后马上发"
+                onClick={() => onApprove(content, true)}
+              >
+                现在发
               </Button>
             </div>
           ))}
@@ -191,7 +213,7 @@ function Board({
   const platformLabel = usePlatformLabel()
   const { data: counts } = useContentCounts()
   const [page, setPage] = useState(1)
-  const [approving, setApproving] = useState<number | null>(null)
+  const [approving, setApproving] = useState<{ id: number; now: boolean } | null>(null)
   const size = 24
   const { data, isLoading, error, refetch } = useContents({ stage, page, size })
   const total = data?.total ?? 0
@@ -202,11 +224,12 @@ function Board({
     if (data && page > pages) setPage(pages)
   }, [data, page, pages])
 
-  const approve = async (c: Content) => {
-    setApproving(c.id)
+  /** `now` 为真时不等排期时段，通过后马上发 */
+  const approve = async (c: Content, now: boolean) => {
+    setApproving({ id: c.id, now })
     try {
-      const res = await api.post<Content>(`/contents/${c.id}/approve`, {})
-      toast.success(approvedMessage(res))
+      const res = await api.post<Content>(`/contents/${c.id}/approve`, now ? { scheduled_at: new Date().toISOString() } : {})
+      toast.success(now ? approvedNowMessage(res) : approvedMessage(res))
       refresh()
     } catch (e) {
       showApiError(e)
@@ -256,7 +279,7 @@ function Board({
         <>
           <ul className={GRID}>
             {data.items.map((c) => (
-              <ContentCard key={c.id} content={c} platformLabel={platformLabel} approving={approving === c.id} onOpen={onOpen} onApprove={(x) => void approve(x)} />
+              <ContentCard key={c.id} content={c} platformLabel={platformLabel} approving={approving?.id === c.id ? (approving.now ? 'now' : 'plan') : null} onOpen={onOpen} onApprove={(x, now) => void approve(x, now)} />
             ))}
           </ul>
           {pages > 1 && (

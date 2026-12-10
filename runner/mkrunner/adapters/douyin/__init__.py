@@ -56,6 +56,11 @@ from mkrunner.types import BrowseResult, Comment, Item, Profile, PublishPost, Se
 HERE = Path(__file__).resolve().parent
 # probe 时用来打开搜索结果页的词。
 PROBE_KEYWORD = "美食"
+# 二维码传不到网页上时，按面告诉商家在电脑上怎么扫。
+QR_HINTS = {
+    "creator": "请到装了脉客助手的电脑上，在弹出的抖音创作者中心登录窗口里点「扫码登录」，用抖音扫那里的码，或者用手机号和验证码登录。",
+    "web": "请到装了脉客助手的电脑上，在弹出的抖音网页右上角点「登录」，用抖音扫弹出的码，或者用手机号和验证码登录。",
+}
 
 
 async def _probe_post(ctx: AdapterContext) -> None:
@@ -186,7 +191,7 @@ class DouyinAdapter(PlatformAdapter):
 
     def probe_pages(self) -> list[ProbePage]:
         # 登录页的键只有没登录时才看得见：用一个没登录过的账号标识加 --no-wait 先核对一遍（见 docs/适配器验证记录.md）。
-        login_keys = ("login.qr", "login.scanned", "login.refresh", "login.to_qr", "login.panel", "login.wall", "login.verify")
+        login_keys = ("login.qr", "login.scanned", "login.refresh", "login.to_qr", "login.form", "login.panel", "login.wall", "login.verify")
         upload_optional = ("publish.video_input", "publish.image_input")
         post_optional = (
             "post.missing",
@@ -340,7 +345,7 @@ class DouyinAdapter(PlatformAdapter):
                     ctx.log.warning("扫码后平台要求短信验证，请在弹出的浏览器窗口里完成")
                 return False
 
-            await qr_login(ctx, logged_in=ready, timeout_s=deadline - time.monotonic(), surface="creator")
+            await qr_login(ctx, logged_in=ready, timeout_s=deadline - time.monotonic(), surface="creator", hint=QR_HINTS["creator"])
             return True
         except (CancelledJob, BrowserCrashed):
             raise
@@ -372,7 +377,24 @@ class DouyinAdapter(PlatformAdapter):
             async def ready() -> bool:
                 return await any_visible(ctx, "nav.avatar")
 
-            await qr_login(ctx, logged_in=ready, timeout_s=deadline - time.monotonic(), surface="web")
+            async def opener() -> bool:
+                # 登录弹窗被关掉了（商家点了叉、页面刷新）：再点一次页头的「登录」
+                if await any_visible(ctx, "login.panel"):
+                    return False
+                button = await first_visible(ctx, "nav.login")
+                if button is None:
+                    return False
+                await click(ctx, button)
+                return True
+
+            await qr_login(
+                ctx,
+                logged_in=ready,
+                timeout_s=deadline - time.monotonic(),
+                surface="web",
+                opener=opener,
+                hint=QR_HINTS["web"],
+            )
             return True
         except (CancelledJob, BrowserCrashed):
             raise

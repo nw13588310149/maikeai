@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Any
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
@@ -20,7 +21,7 @@ from ..core.db import utcnow
 from ..core.errors import AppError, Conflict, Forbidden, NotFound
 from ..core.security import audit
 from ..core.util import yuan
-from ..models import AgentRate, Commission, Order, User, Withdrawal
+from ..models import AgentRate, Commission, Order, User, Withdrawal, Workspace
 
 PENDING, SETTLED, REVERSED = 1, 2, 4
 W_PENDING, W_APPROVED, W_REJECTED, W_PAID = 0, 1, 2, 3
@@ -228,9 +229,30 @@ def promote_downline(db: Session, agent: User, target_id: int) -> User:
 
 
 # ───────────────────────── 统计 ─────────────────────────
+def first_published(db: Session, user_ids: list[int] | None = None, *, parent_id: int | None = None) -> dict[int, Any]:
+    """这些用户各自发出第一条内容的时间（发布记录里最早一条已发布的）。没发过的不在结果里。
+
+    「用起来了」就按这个算：注册了、搭了团队都不算，真的发出去一条才算。按 user_ids 或者某人的直属下级查。
+    """
+    from ..content import consts as content_consts
+    from ..content.models import Publication
+
+    q = (select(Workspace.owner_id, func.min(Publication.published_at))
+         .join(Publication, Publication.workspace_id == Workspace.id)
+         .where(Publication.state == content_consts.PUB_PUBLISHED, Publication.published_at.is_not(None)))
+    if user_ids is not None:
+        if not user_ids:
+            return {}
+        q = q.where(Workspace.owner_id.in_(user_ids))
+    if parent_id is not None:
+        q = q.join(User, User.id == Workspace.owner_id).where(User.parent_id == parent_id)
+    return {int(owner): at for owner, at in db.execute(q.group_by(Workspace.owner_id)).all()}
+
+
 def summary(db: Session, user: User) -> dict:
     cfg = site.get(db, "agent")
     direct = db.scalar(select(func.count()).select_from(User).where(User.parent_id == user.id)) or 0
+    active = len(first_published(db, parent_id=user.id)) if direct else 0
     direct_agents = db.scalar(select(func.count()).select_from(User).where(User.parent_id == user.id, User.agent_level > 0)) or 0
     pending = db.scalar(select(func.coalesce(func.sum(Commission.amount_cents), 0)).where(
         Commission.agent_id == user.id, Commission.status == PENDING)) or 0
@@ -239,7 +261,7 @@ def summary(db: Session, user: User) -> dict:
     has_withdrawals = bool(db.scalar(select(func.count()).select_from(Withdrawal).where(Withdrawal.user_id == user.id)))
     up = upline_agent(db, user)
     return {"enabled": cfg["enabled"], "is_agent": bool(user.agent_level), "level": user.agent_level,
-            "rate_bp": rate_of(db, user), "invite_code": user.invite_code, "direct_users": direct,
+            "rate_bp": rate_of(db, user), "invite_code": user.invite_code, "direct_users": direct, "active_users": active,
             "direct_agents": direct_agents, "pending_cents": int(pending), "settled_cents": int(settled),
             "total_cents": int(pending) + int(settled), "debt_cents": max(0, -user.commission_cents),
             "balance_cents": user.balance_cents, "has_withdrawals": has_withdrawals, "settle_days": int(cfg["settle_days"]),

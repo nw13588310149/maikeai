@@ -122,6 +122,9 @@ export function LoginFlow({
   const app = appName(acc?.platform)
   const platform = acc ? platformName(acc.platform) : '平台'
   const second = acc?.login?.qr?.surface === 'web'
+  // 脉客助手回传的那句提示。码传不到网页上时它说的是那台电脑上该怎么操作，比通用说法具体，直接替换掉通用说法；
+  // 其他阶段（比如扫码后平台要求再验证一次）单独显示在下面。
+  const hint = fresh && acc?.login?.hint ? merchantText(acc.login.hint) : ''
 
   if (view === 'done') {
     if (!acc) return null
@@ -185,7 +188,7 @@ export function LoginFlow({
     qr: second
       ? { title: '再扫一次，这次是浏览用的', desc: '刚才登上的是发内容用的后台。浏览、评论、回复走的是另一个入口，要单独登一次。' }
       : { title: `用${app} 扫一扫`, desc: '扫完别关这个页面，这里会自己往下走。' },
-    'qr-local': { title: '请到装了脉客助手的电脑上，在弹出的窗口里扫码', desc: `这次没能把二维码传到网页上。${where}的屏幕上已经弹出了登录窗口，用${app} 扫那里的码。` },
+    'qr-local': { title: '请到装了脉客助手的电脑上，在弹出的窗口里扫码', desc: hint || `这次没能把二维码传到网页上。${where}的屏幕上已经弹出了登录窗口，用${app} 扫那里的码。` },
     scanned: { title: '扫到了，在手机上点确认', desc: `${app} 里会弹出一个确认登录的页面，点一下「确认」。` },
   }
   const h = head[view]
@@ -226,6 +229,8 @@ export function LoginFlow({
 
         {IS_DEMO && view === 'qr' && <p className="mx-auto mt-3 max-w-[26em] text-[12px] leading-[18px] text-navy-3">演示用的示意码，扫不出东西。几秒后会自动当作你已经扫码。</p>}
       </div>
+
+      {hint && view !== 'qr-local' && <Callout className="mt-4">{hint}</Callout>}
 
       <ol className="mt-4 space-y-2.5 rounded-xl bg-ground p-4">
         {steps.map((s) => (

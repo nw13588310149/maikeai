@@ -90,6 +90,10 @@ class OrderInfo:
     trade_no: str | None = None
     paid_cents: int = 0
     method: str | None = None
+    # 买家（应用内用户 ID）、套餐代号、下单时渠道记下的东西（pay_action.info）：次数包渠道要用
+    buyer_id: str = ""
+    plan_code: str = ""
+    action_info: dict = field(default_factory=dict)
 
 
 class PaymentChannel(ABC):

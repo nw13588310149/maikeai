@@ -296,6 +296,9 @@ def job_progress(job_id: int, body: ProgressIn, runner: Runner = Depends(current
     if job.kind != consts.KIND_LOGIN:
         raise Conflict("任务已经结束", code="job_finished")
     progress: dict[str, Any] = {"stage": body.stage, "surface": body.surface or (job.progress or {}).get("surface") or "creator"}
+    if body.reason and body.reason.strip():
+        # 给商家的一句话，只在这一阶段有效：码传不上来时怎么在那台电脑上切到扫码、扫完平台又要短信验证之类
+        progress["hint"] = " ".join(body.reason.split())[:200]
     if body.qr_png_base64:
         try:
             data = base64.b64decode(body.qr_png_base64, validate=True)

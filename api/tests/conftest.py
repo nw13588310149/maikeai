@@ -78,6 +78,10 @@ def clean_db():
     auth_router._failures.clear()
     db = new_session()
     seed(db)
+    # 站点默认收银台只用支付宝；原有用例要测微信、转账、余额，这里先放开，只用支付宝的情况单独测
+    from api.core import site
+    site.put(db, "billing", {**site.get(db, "billing"), "alipay_only": False})
+    db.commit()
     db.close()
     yield
 

@@ -187,6 +187,16 @@ QR_POLL_S = 0.25
 QR_MIN_GAP_S = 0.5
 QR_GRACE_S = 4.0
 QR_MAX_BYTES = 512 * 1024
+# 登录页默认不是扫码时，两次「切到扫码」之间至少隔这么久（点完要等页面换过来）。
+QR_SWITCH_GAP_S = 2.5
+# 网页版要先点「登录」才弹出扫码框时，两次点击之间至少隔这么久。
+QR_OPEN_GAP_S = 4.0
+# 按位置盲点登录框右上角最多几次：找不到图标时才用，点多了怕误点别的东西。
+QR_BLIND_MAX = 2
+# 二维码传不到网页上时给商家的话（适配器可以按平台换成更具体的说法）。
+QR_HINT = "二维码没能传到网页上。请到装了脉客助手的电脑上，在弹出的登录窗口里扫码，或者直接用手机号和验证码登录。"
+# 扫码前后平台又要验证（滑块、短信验证码）时给商家的话。
+VERIFY_HINT = "平台要求再验证一次（滑块或短信验证码），请在装了脉客助手的电脑上、弹出的登录窗口里完成，完成后这里会自动往下走。"
 
 
 @dataclass
@@ -446,12 +456,24 @@ class AdapterContext:
             self.evidence.paths.remove(path)
         return artifact
 
-    async def progress(self, stage: str, *, qr_png: bytes | None = None, surface: str | None = None) -> None:
-        """登录过程的进度上报（契约第 28.3 节）。报不上去不影响登录本身；二维码图只经过内存。"""
+    async def progress(
+        self, stage: str, *, qr_png: bytes | None = None, surface: str | None = None, reason: str | None = None
+    ) -> None:
+        """登录过程的进度上报（契约第 28.3 节）。报不上去不影响登录本身；二维码图只经过内存。
+
+        reason 是给商家看的一句话（码传不上来时怎么在电脑上切到扫码、扫完又要验证），网页照原样显示。
+        """
         if self.reporter is None:
             return
         try:
-            await self.reporter(stage, qr_png, surface)
+            if reason:
+                try:
+                    await self.reporter(stage, qr_png, surface, reason=reason)
+                except TypeError:
+                    # 老的回调（测试里的、命令行的）不收 reason
+                    await self.reporter(stage, qr_png, surface)
+            else:
+                await self.reporter(stage, qr_png, surface)
         except Exception as exc:
             self.log.info("进度 %s 没有报上去: %s", stage, exc.__class__.__name__)
 
@@ -643,10 +665,21 @@ def is_login_url(url: str) -> bool:
     return path == "/login"
 
 
+async def login_verify_shown(ctx: AdapterContext) -> bool:
+    """页面在要求身份验证（短信验证码之类）。
+
+    登录页自己的手机号表单上也有「获取验证码」「短信」这些字（小红书创作平台默认就是短信登录）：
+    手机号表单（login.form）还在时是普通登录页，不算验证。扫码之后弹出的二次验证由 qr_login 按阶段另外判断。
+    """
+    if not await any_visible(ctx, "login.verify"):
+        return False
+    return not await any_visible(ctx, "login.form")
+
+
 async def _verify_needed(ctx: AdapterContext, *, include_login_verify: bool = False) -> bool:
     if await any_visible(ctx, "captcha.mask"):
         return True
-    return include_login_verify and await any_visible(ctx, "login.verify")
+    return include_login_verify and await login_verify_shown(ctx)
 
 
 async def ensure_safe(ctx: AdapterContext, *, allow_login: bool = False) -> None:
@@ -799,10 +832,7 @@ async def _qr_png(locator: Any) -> bytes | None:
     return bytes(data)
 
 
-async def _click_if_visible(ctx: AdapterContext, key: str) -> bool:
-    locator = await first_visible(ctx, key)
-    if locator is None:
-        return False
+async def _click_locator(ctx: AdapterContext, locator: Any, key: str) -> bool:
     try:
         await ctx.human.click(locator)
     except Exception as exc:
@@ -813,6 +843,221 @@ async def _click_if_visible(ctx: AdapterContext, key: str) -> bool:
     return True
 
 
+async def _click_if_visible(ctx: AdapterContext, key: str) -> bool:
+    locator = await first_visible(ctx, key)
+    if locator is None:
+        return False
+    return await _click_locator(ctx, locator, key)
+
+
+# 按形状认二维码：看得见、没被别的东西盖住、方形、边长 96–420 像素，并且名字或旁边的字和扫码有关。
+# 只读页面布局，不改页面；返回视口坐标，由执行端只截这一块。
+_QR_SHAPE_JS = """
+() => {
+  const words = /扫码|扫一扫|二维码|qr ?code|scan/i;
+  const out = [];
+  for (const el of document.querySelectorAll('img, canvas, svg')) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 96 || r.height < 96 || r.width > 420 || r.height > 420) continue;
+    if (Math.abs(r.width - r.height) > Math.max(6, r.width * 0.06)) continue;
+    if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) continue;
+    const st = getComputedStyle(el);
+    if (st.visibility === 'hidden' || st.display === 'none' || Number(st.opacity) < 0.5) continue;
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (top && top !== el && !el.contains(top)) continue;
+    let score = 0;
+    const name = [el.getAttribute('class') || '', el.getAttribute('alt') || '', el.getAttribute('aria-label') || '', (el.currentSrc || el.getAttribute('src') || '').slice(0, 200)].join(' ');
+    if (words.test(name)) score += 3;
+    if (el.tagName.toLowerCase() === 'canvas' || (el.getAttribute('src') || '').startsWith('data:image')) score += 1;
+    for (let p = el.parentElement, d = 0; p && d < 4; p = p.parentElement, d++) {
+      if (words.test((p.innerText || '').slice(0, 300))) { score += 2; break; }
+    }
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const ps = getComputedStyle(p);
+      if (p.getAttribute('role') === 'dialog' || ps.position === 'fixed') { score += 1; break; }
+    }
+    out.push({x: r.left, y: r.top, w: r.width, h: r.height, score: score});
+  }
+  out.sort((a, b) => b.score - a.score);
+  return out.length && out[0].score >= 3 ? out[0] : null;
+}
+"""
+
+# 登录框角上「切到扫码」的小图标：从手机号输入框往外找登录框，在它右上角找一个看得见、没被盖住、14–96 像素的图形
+# （img / svg / canvas / 有背景图的元素），离角最近、鼠标是手形的优先。找不到并且允许盲点时，返回登录框右上角往里 22 像素的点。
+_QR_CORNER_JS = """
+(blind) => {
+  const shown = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return null;
+    const st = getComputedStyle(el);
+    if (st.visibility === 'hidden' || st.display === 'none' || Number(st.opacity) < 0.1) return null;
+    return r;
+  };
+  const phone = /手机|phone|mobile/i;
+  const input = [...document.querySelectorAll('input')].find((i) =>
+    (i.type === 'tel' || phone.test((i.placeholder || '') + ' ' + (i.getAttribute('aria-label') || '') + ' ' + (i.name || ''))) && shown(i));
+  if (!input) return null;
+  const cards = [];
+  for (let p = input.parentElement, d = 0; p && p !== document.body && d < 8; p = p.parentElement, d++) {
+    const r = shown(p);
+    if (!r) continue;
+    if (r.width > innerWidth * 0.9 || r.height > innerHeight * 0.95) break;
+    if (r.width >= 240 && r.height >= 150) cards.push([p, r]);
+  }
+  const hint = /扫码|二维码|qr|scan/i;
+  for (const [card, cr] of cards) {
+    const zoneW = Math.max(80, cr.width * 0.3), zoneH = Math.max(80, cr.height * 0.25);
+    let best = null;
+    for (const el of card.querySelectorAll('img, svg, canvas, i, span, div, a, button, [role=button]')) {
+      if (el.querySelector('input, textarea')) continue;
+      const r = shown(el);
+      if (!r || r.width < 14 || r.height < 14 || r.width > 96 || r.height > 96) continue;
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      if (cx < cr.right - zoneW || cy > cr.top + zoneH) continue;
+      const text = (el.innerText || '').trim();
+      if (text.length > 6) continue;
+      const tag = el.tagName.toLowerCase();
+      const st = getComputedStyle(el);
+      if (!['img', 'svg', 'canvas'].includes(tag) && st.backgroundImage === 'none') continue;
+      const top = document.elementFromPoint(cx, cy);
+      if (top && top !== el && !el.contains(top) && !top.contains(el)) continue;
+      const name = text + ' ' + (el.getAttribute('alt') || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('class') || '');
+      const score = Math.hypot(cr.right - cx, cy - cr.top) - (st.cursor === 'pointer' ? 40 : 0) - (hint.test(name) ? 60 : 0);
+      if (!best || score < best.score) best = {x: cx, y: cy, score: score, how: 'icon'};
+    }
+    if (best) return best;
+  }
+  if (blind && cards.length) {
+    const cr = cards[cards.length - 1][1];
+    return {x: cr.right - 22, y: cr.top + 22, how: 'corner'};
+  }
+  return null;
+}
+"""
+
+
+# 候选链命中的元素还要像一张二维码：方形、边长 80–420 像素、看得见。
+# 小红书创作平台登录框右上角那个「切到扫码」的小图标本身也是 data: 图片，会被宽松的候选命中，不能当成二维码回传。
+# 返回 'ok'（是加载好的二维码）、'loading'（形状对，但图还在加载，比如刚刷新换了图）、'no'（不是）。
+_QR_ELEMENT_JS = """
+(el) => {
+  const r = el.getBoundingClientRect();
+  if (r.width < 80 || r.height < 80 || r.width > 420 || r.height > 420) return 'no';
+  if (Math.abs(r.width - r.height) > Math.max(6, r.width * 0.06)) return 'no';
+  const st = getComputedStyle(el);
+  if (st.visibility === 'hidden' || st.display === 'none' || Number(st.opacity) < 0.5) return 'no';
+  if (el.tagName.toLowerCase() === 'img' && !(el.complete && el.naturalWidth > 0)) return 'loading';
+  return 'ok';
+}
+"""
+# 每个候选最多看这么多个元素（页面上可能有好几个同类图片）。
+QR_CANDIDATE_SCAN = 6
+
+
+async def _qr_by_candidates(ctx: AdapterContext) -> tuple[Any, bool]:
+    """按 login.qr 的候选链找一个加载好的、真像二维码的元素。
+
+    返回 (定位器, 是否有二维码正在加载)。找到了返回 (定位器, False)；没找到但有形状对、图还在加载的，返回 (None, True)。
+    """
+    loading = False
+    for index, selector in enumerate(ctx.selectors.candidates("login.qr")):
+        try:
+            group = ctx.page.locator(selector)
+            count = min(await group.count(), QR_CANDIDATE_SCAN)
+        except Exception:
+            continue
+        for nth in range(count):
+            item = group.nth(nth)
+            try:
+                if not await item.is_visible():
+                    continue
+                verdict = await item.evaluate(_QR_ELEMENT_JS)
+            except Exception:
+                continue
+            if verdict == "ok":
+                _note_hit(ctx, "login.qr", index)
+                return item, False
+            if verdict == "loading":
+                loading = True
+    return None, loading
+
+
+async def qr_image(ctx: AdapterContext) -> bytes | None:
+    """登录二维码的图，只在内存里。先按 login.qr 的候选链找像二维码的元素截图；都没命中时按形状认，只截那一块。找不到返回 None。
+
+    候选命中的二维码还在加载（刚刷新换图）时这一轮返回 None，等下一轮再取，也不改用形状识别，免得截到半张图。
+    """
+    qr, loading = await _qr_by_candidates(ctx)
+    if qr is not None:
+        png = await _qr_png(qr)
+        if png:
+            return png
+    if loading:
+        return None
+    try:
+        box = await ctx.page.evaluate(_QR_SHAPE_JS)
+    except Exception:
+        return None
+    if not isinstance(box, dict):
+        return None
+    try:
+        clip = {"x": float(box["x"]), "y": float(box["y"]), "width": float(box["w"]), "height": float(box["h"])}
+        data = await ctx.page.screenshot(type="png", clip=clip, timeout=3000, animations="disabled")
+    except Exception:
+        return None
+    if not data or len(data) > QR_MAX_BYTES:
+        return None
+    if ctx.hits.get("login.qr") != -3:
+        ctx.hits["login.qr"] = -3
+        ctx.log.info("选择器 login.qr 的候选都没命中，按形状认出了二维码")
+    return bytes(data)
+
+
+async def switch_to_qr(ctx: AdapterContext, attempt: int, *, allow_blind: bool = True) -> str:
+    """登录页默认不是扫码（小红书创作平台默认是手机号短信登录）时切到扫码。返回这次用的办法，什么都没做返回空串。
+
+    三种办法轮流试，上一种点了没切过去，下一次就换一种：
+      entry   login.to_qr 的候选链（「扫码登录」页签、配置好的切换图标）
+      icon    按位置找登录框右上角的小图标（页面改版、类名变了也认得出）
+      corner  找不到图标时直接点登录框右上角（最多 QR_BLIND_MAX 次，由调用方控制）
+    页面上既没有 login.to_qr 也没有手机号表单（login.form）时什么都不点，别的页面不乱点。
+
+    小红书的切换图标是来回切的（点一下到扫码，再点一下回到手机号）。所以点过一次以后，只有手机号表单还在
+    （说明上次没切过去，或者被切回来了）才再点；表单已经不见了就是已经在扫码模式，二维码只是还没加载出来，不能再点。
+    """
+    entry = await first_visible(ctx, "login.to_qr")
+    form = await any_visible(ctx, "login.form")
+    if entry is None and not form:
+        return ""
+    if attempt > 0 and not form:
+        return ""
+    order = ("entry", "icon", "corner")
+    for step in range(len(order)):
+        how = order[(attempt + step) % len(order)]
+        if how == "entry":
+            if entry is not None and await _click_locator(ctx, entry, "login.to_qr"):
+                return how
+            continue
+        if not form or (how == "corner" and not allow_blind):
+            continue
+        try:
+            point = await ctx.page.evaluate(_QR_CORNER_JS, how == "corner")
+        except Exception:
+            point = None
+        if not isinstance(point, dict) or point.get("how") != how:
+            continue
+        try:
+            await ctx.human.click_at(float(point["x"]), float(point["y"]))
+        except Exception as exc:
+            if page_closed(ctx.page):
+                raise BrowserCrashed("浏览器已关闭") from exc
+            ctx.log.info("点登录框右上角没有成功: %s", exc.__class__.__name__)
+            continue
+        return how
+    return ""
+
+
 async def qr_login(
     ctx: AdapterContext,
     *,
@@ -821,17 +1066,24 @@ async def qr_login(
     surface: str | None = None,
     url: str | None = None,
     poll: float = QR_POLL_S,
+    opener: Any = None,
+    hint: str | None = None,
 ) -> None:
     """在一个登录页上等商家扫码，期间把进度回传给网页（契约第 28.3 节）。登录成功后返回，超时抛 timeout。
 
     url 不为空时先打开它；为空表示调用方已经停在登录页上。logged_in 是 async () -> bool，由适配器判断这个面登上了没有。
     两个面要分别登录时，每个面调一次，surface 传 creator / web。
+    opener 是 async () -> bool：扫码框要先点「登录」才弹出来的页面（网页版），没看到二维码时由它去点开。
+    hint 是二维码传不到网页上时给商家的一句话，不给用 QR_HINT。
     按选择器键驱动，除 login.qr 外都可以不配：
-      login.qr       二维码元素，只截它；图变了再报一次
+      login.qr       二维码元素，只截它；图变了再报一次。候选都没命中时按形状认（qr_image）
       login.scanned  「已扫码，请在手机上确认」的状态
       login.refresh  二维码过期后的「点击刷新」，看到就点
-      login.to_qr    默认不是扫码登录时，切到扫码的入口
-    找不到二维码时不带图上报，商家照旧到弹出的浏览器窗口里扫码。二维码图不落盘、不进日志。
+      login.to_qr    默认不是扫码登录时，切到扫码的入口；没配或没命中时按位置找（switch_to_qr）
+      login.form     手机号登录表单。它在的时候表单上的「获取验证码」不算平台要求验证
+      login.verify   扫码之后平台又要的身份验证（短信验证码）
+    平台要求验证（滑块、扫码后的短信验证）时把窗口放到最前面等人处理，并告诉网页；处理完接着等扫码结果。
+    找不到二维码时不带图上报并附上 hint，商家照旧到弹出的浏览器窗口里扫码。二维码图不落盘、不进日志。
     """
     await ctx.progress("opening", surface=surface)
     if url:
@@ -839,18 +1091,50 @@ async def qr_login(
     started = time.monotonic()
     deadline = started + min(max(1.0, float(timeout_s)), max(1.0, ctx.remaining()))
     stage = "opening"
+    scanned_once = False
+    qr_seen = False
     last_digest = ""
     last_sent = 0.0
     last_switch = 0.0
+    last_open = 0.0
+    switches = 0
+    blind = 0
+
+    async def blocked() -> bool:
+        if await any_visible(ctx, "captcha.mask"):
+            return True
+        if scanned_once or qr_seen:
+            # 扫码之后弹出来的短信验证里往往也有手机号输入框，这时不看 login.form。
+            # 有的页面扫完不显示「扫码成功」、直接跳验证，所以出过二维码就按这个算。
+            return await any_visible(ctx, "login.verify")
+        return await login_verify_shown(ctx)
+
     while True:
         ctx.raise_if_cancelled()
         if page_closed(ctx.page):
             raise BrowserCrashed("浏览器已关闭")
         if await logged_in():
             return
-        await ensure_safe(ctx, allow_login=True)
+        if await blocked():
+            ctx.log.warning("登录时平台要求验证，等人在浏览器窗口里处理")
+            await ctx.progress("scanned" if scanned_once else "qr", surface=surface, reason=VERIFY_HINT)
+            waited_from = time.monotonic()
+            cleared = await ctx.wait_for_human(VERIFY_HINT, blocked)
+            deadline += time.monotonic() - waited_from
+            if not cleared:
+                if page_closed(ctx.page):
+                    raise BrowserCrashed("浏览器已关闭")
+                raise CaptchaRequired("登录时平台要求验证，没有在时限内完成")
+            # 验证完可能回到二维码，也可能已经登上：重新报一次当前状态
+            stage, last_digest = "opening", ""
+            continue
+        if await any_visible(ctx, "toast.rate"):
+            raise RateLimited("登录太频繁，平台让稍后再试")
+        if await any_visible(ctx, "toast.restricted"):
+            raise AccountRestricted("账号被平台限制")
         now = time.monotonic()
         if await any_visible(ctx, "login.scanned"):
+            scanned_once = True
             if stage != "scanned":
                 stage = "scanned"
                 await ctx.progress("scanned", surface=surface)
@@ -859,11 +1143,20 @@ async def qr_login(
                 # 手机上取消了，页面回到二维码：哪怕图没变也要重新报一次，网页才会从「已扫码」退回来。
                 last_digest = ""
             await _click_if_visible(ctx, "login.refresh")
-            qr = await first_visible(ctx, "login.qr")
-            if qr is None and now - last_switch >= 2.0 and await _click_if_visible(ctx, "login.to_qr"):
-                last_switch = now
-            png = await _qr_png(qr) if qr is not None else None
+            png = await qr_image(ctx)
+            if png is None and now - last_switch >= QR_SWITCH_GAP_S:
+                how = await switch_to_qr(ctx, switches, allow_blind=blind < QR_BLIND_MAX)
+                if how:
+                    switches += 1
+                    last_switch = now
+                    blind += how == "corner"
+                    ctx.log.info("登录页默认不是扫码，已尝试切到扫码（第 %s 次，办法 %s）", switches, how)
+                elif opener is not None and now - last_open >= QR_OPEN_GAP_S:
+                    last_open = now
+                    if await opener():
+                        ctx.log.info("已点开登录框")
             if png:
+                qr_seen = True
                 digest = hashlib.sha256(png).hexdigest()
                 if digest != last_digest and now - last_sent >= QR_MIN_GAP_S:
                     stage = "qr"
@@ -871,10 +1164,12 @@ async def qr_login(
                     last_sent = now
                     ctx.log.info("登录二维码已回传（%s，%s 字节）", surface or "默认面", len(png))
                     await ctx.progress("qr", qr_png=png, surface=surface)
-            elif stage in ("opening", "scanned") and now - started >= QR_GRACE_S:
+            elif stage in ("opening", "scanned") and now - started >= QR_GRACE_S * (2 if switches else 1):
                 stage = "qr"
+                # 之后一旦认出二维码，last_digest 为空，会马上带图再报一次，网页自己切回显示二维码
+                last_digest = ""
                 ctx.log.warning("登录页上没有找到二维码，请到弹出的浏览器窗口里扫码")
-                await ctx.progress("qr", surface=surface)
+                await ctx.progress("qr", surface=surface, reason=hint or QR_HINT)
         if time.monotonic() >= deadline:
             raise AdapterError("timeout", "等待扫码登录超时")
         await asyncio.sleep(poll)

@@ -82,7 +82,7 @@ def _settings(definition: dict[str, Any]) -> dict[str, Any]:
 
 
 def _report(row: dict[str, Any]) -> dict[str, Any]:
-    keys = ("day", "produced", "published", "replies", "leads", "qualified", "saved_minutes")
+    keys = ("day", "produced", "published", "replies", "leads", "qualified", "won", "saved_minutes", "top_content")
     return {key: row[key] for key in keys if key in row}
 
 

@@ -18,7 +18,7 @@ def _create_image(client, headers, **overrides):
         "kind": "image",
         "mode": "t2i",
         "prompt": "刚出炉的面包，暖色晨光",
-        "model": "wan-t2i",
+        "model": "seedream-5.5",
         "ratio": "3:4",
         "resolution": "1K",
         "count": 2,
@@ -33,14 +33,14 @@ def test_options_create_worker_draft_filter_and_save(client, db, studio):
     user = merchant(client, db, "13995000101")
     options = client.get("/api/v1/generations/options", headers=user["h"])
     assert options.status_code == 200, options.text
-    assert {row["id"] for row in options.json()["models"]} >= {"wan-t2i", "wan-i2v"}
+    assert {row["id"] for row in options.json()["models"]} >= {"seedream-5.5", "wan-3.0", "seedance-2.5"}
     assert options.json()["defaults"]["image"]["count"] == 1
 
     created = _create_image(client, user["h"])
-    assert created["status"] == "queued" and created["units"] == 40
+    assert created["status"] == "queued" and created["units"] == 80
     generation_id = created["id"]
     hold = db.scalar(select(QuotaHold).where(QuotaHold.ref_id == generation_id))
-    assert hold is not None and hold.state == "held" and hold.units == 40
+    assert hold is not None and hold.state == "held" and hold.units == 80
 
     assert run_once() == 1
     detail = client.get(f"/api/v1/generations/{generation_id}", headers=user["h"]).json()
@@ -62,7 +62,7 @@ def test_cancel_refunds_units_and_video_clips(client, db, studio):
     before_units = usage.read(db, workspace_id, "ai_units")
     created = _create_image(client, user["h"], count=1)
     after_hold = usage.read(db, workspace_id, "ai_units")
-    assert after_hold == before_units + 20
+    assert after_hold == before_units + 40
     cancelled = client.post(f"/api/v1/generations/{created['id']}/cancel", headers=user["h"])
     assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled"
     assert usage.read(db, workspace_id, "ai_units") == before_units
@@ -75,7 +75,7 @@ def test_bad_generation_params_and_prompt_charge(client, db, studio):
     bad = client.post(
         "/api/v1/generations",
         headers=user["h"],
-        json={"kind": "image", "mode": "t2i", "prompt": "", "model": "wan-t2i", "ratio": "3:4"},
+        json={"kind": "image", "mode": "t2i", "prompt": "", "model": "seedream-5.5", "ratio": "3:4"},
     )
     assert bad.status_code == 400 and bad.json()["error"]["code"] == "bad_params"
     workspace_id = workspace_of(db, user).id
@@ -116,7 +116,7 @@ def test_prompt_takes_panel_settings_and_stays_tolerant(client, db, studio):
     before = usage.read(db, workspace_id, "ai_units")
 
     # 面板上选的生成方式、模型、时长和参考图一起带上：带参考图时先交代图怎么用
-    body = {"kind": "video", "text": "让它动起来", "mode": "i2v", "model": "wan-i2v", "seconds": 5, "ref_ids": [ref]}
+    body = {"kind": "video", "text": "让它动起来", "mode": "i2v", "model": "kling-3.0", "seconds": 5, "ref_ids": [ref]}
     moved = client.post("/api/v1/generations/prompt", headers=user["h"], json=body)
     assert moved.status_code == 200, moved.text
     text = moved.json()["text"]

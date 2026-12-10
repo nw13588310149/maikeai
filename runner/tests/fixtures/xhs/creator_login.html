@@ -1,39 +1,79 @@
 <!doctype html>
 <!--
   按假设写的，不是真实页面，校准后替换。
-  小红书创作服务平台登录页的假设版本：默认是手机号短信登录，右上角的小图标切到「APP扫一扫登录」的二维码。
-  用来测流程逻辑（切到扫码、二维码回传、已扫码、过期刷新），不代表选择器对真实页面有效（契约第 23.7 节）。
+  小红书创作服务平台登录页的假设版本：默认是手机号短信登录（表单上有「获取验证码」按钮），
+  登录框右上角的小图标切到「APP扫一扫登录」的二维码。
+  场景 creator_switch：
+    class  切换图标和登录框带着参考仓库里的类名，选择器能直接命中
+    plain  类名全是随机生成的样子、二维码是一张没有类名的图：只能按位置找图标、按形状认二维码
+  场景 creator_verify：扫码确认之后先弹出短信验证，要人点「验证」才登上
+  用来测流程逻辑（切到扫码、二维码回传、已扫码、过期刷新、表单上的「获取验证码」不当成验证），
+  不代表选择器对真实页面有效（契约第 23.7 节）。
 -->
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <title>小红书创作服务平台 - 登录（假设页面）</title>
 <style>
-  body { font-family: sans-serif; }
-  .login-box-container { width: 360px; margin: 60px auto; border: 1px solid #ccc; padding: 20px; position: relative; }
-  .css-wemwzq { position: absolute; right: 8px; top: 8px; cursor: pointer; }
+  body { font-family: sans-serif; margin: 0; }
+  .card { width: 400px; min-height: 320px; margin: 60px auto; border: 1px solid #ccc; padding: 24px; position: relative; box-sizing: border-box; }
+  .switch { position: absolute; right: 8px; top: 8px; cursor: pointer; }
+  .verify { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center; }
+  .verify > div { background: #fff; padding: 24px; }
   [hidden] { display: none !important; }
 </style>
 <script>window.SCENARIO = /*SCENARIO*/{};</script>
 <script src="/static/common.js"></script>
 </head>
 <body>
-<div class="login-box-container">
-  <img class="css-wemwzq" src="/static/switch.svg" width="40" height="40" alt="">
-  <div id="phone"><div>短信登录</div><input placeholder="手机号"><input placeholder="验证码"><button>登 录</button></div>
+<div id="card" class="card">
+  <img id="switch" class="switch" src="/static/switch.svg" width="40" height="40" alt="">
+  <div id="phone">
+    <div>短信登录</div>
+    <input placeholder="手机号">
+    <div><input placeholder="验证码"><button type="button">获取验证码</button></div>
+    <button type="button">登 录</button>
+  </div>
   <div id="scan" hidden>
     <div>APP扫一扫登录</div>
-    <div class="qr-wrap"><img width="120" height="120" alt=""></div>
+    <div id="qr-wrap"><img id="qr" width="120" height="120" alt=""></div>
     <div class="status"></div>
   </div>
 </div>
+<div id="verify" class="verify" hidden>
+  <div><div>身份验证</div><input placeholder="请输入手机号"><input placeholder="短信验证码"><button id="verify-ok" type="button">验证</button></div>
+</div>
 <script>
+const plain = (S.creator_switch || "class") === "plain";
+const card = document.getElementById("card");
+const icon = document.getElementById("switch");
+if (plain) {
+  card.className = "card css-1q8r7mz";
+  icon.className = "switch css-7d2kx";
+} else {
+  card.className = "card login-box-container";
+  icon.className = "switch css-wemwzq";
+}
+// 和真实页面一样：切换图标本身是一张内联的小图（data: 地址，长得也像二维码），宽松的 login.qr 候选会命中它。
+icon.src = drawQr(99);
 const scan = document.getElementById("scan");
-document.querySelector(".css-wemwzq").onclick = function () {
-  document.getElementById("phone").hidden = true;
-  scan.hidden = false;
-  pollQr("creator", scan.querySelector("img"), scan.querySelector(".status"), function () { location.href = "/new/home"; });
+const phone = document.getElementById("phone");
+let polling = false;
+// 和真实页面一样：图标来回切，点一下到扫码、再点一下回到手机号。二维码要过一会儿才加载出来。
+icon.onclick = function () {
+  const toScan = scan.hidden;
+  phone.hidden = toScan;
+  scan.hidden = !toScan;
+  if (!toScan || polling) return;
+  polling = true;
+  setTimeout(function () {
+    pollQr("creator", document.getElementById("qr"), scan.querySelector(".status"), function () {
+      if (!S.creator_verify) { location.href = "/new/home"; return; }
+      document.getElementById("verify").hidden = false;
+    });
+  }, S.qr_delay_ms === undefined ? 3000 : S.qr_delay_ms);
 };
+document.getElementById("verify-ok").onclick = function () { location.href = "/new/home"; };
 </script>
 </body>
 </html>

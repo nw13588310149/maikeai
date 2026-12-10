@@ -7,6 +7,7 @@ import { RequireAdmin, RequireStaff } from './lib/auth'
 
 const Login = lazy(() => import('./pages/Login'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Growth = lazy(() => import('./pages/Growth'))
 const Users = lazy(() => import('./pages/Users'))
 const Workspaces = lazy(() => import('./pages/Workspaces'))
 const PlatformAccounts = lazy(() => import('./pages/PlatformAccounts'))
@@ -37,6 +38,7 @@ export function App() {
         <Route path="/login" element={<Login />} />
         <Route element={<RequireStaff><AdminLayout /></RequireStaff>}>
           <Route index element={<Dashboard />} />
+          <Route path="growth" element={admin(<Growth />)} />
           <Route path="users" element={<Users />} />
           <Route path="workspaces" element={<Workspaces />} />
           <Route path="platform-accounts" element={<PlatformAccounts />} />

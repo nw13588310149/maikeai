@@ -57,6 +57,23 @@ def test_qr_shows_on_web_and_clears_when_done(client, db):
     assert client.get(f"/api/v1/accounts/{account['id']}", headers=user["h"]).json()["profile_url"] == "https://fake/user/uid-1"
 
 
+def test_login_hint_follows_stage(client, db):
+    """执行端给的一句提示只跟着那一次进度：下一次进度没带就不再显示，任务结束也不显示。"""
+    user = register_merchant(client, db, "13998000004")
+    runner, account, job = _start_login(client, user)
+    hint = "请在弹出的登录窗口里点登录框右上角的二维码小图标切到扫码"
+    assert _progress(client, runner, job, stage="qr", surface="creator", reason="  " + hint + "  ").status_code == 200
+    login = _login(client, user, account)
+    assert login["stage"] == "qr" and login["qr"] is None and login["hint"] == hint
+    _progress(client, runner, job, stage="qr", surface="creator", qr_png_base64=base64.b64encode(PNG).decode())
+    login = _login(client, user, account)
+    assert login["qr"] is not None and login["hint"] is None
+    _progress(client, runner, job, stage="scanned", reason="平台要求再验证一次")
+    assert _login(client, user, account)["hint"] == "平台要求再验证一次"
+    runner.report(job, status="failed", error_code="timeout", error="没扫")
+    assert _login(client, user, account)["hint"] is None
+
+
 def test_progress_rejects_bad_input(client, db):
     user = register_merchant(client, db, "13998000002")
     runner, account, job = _start_login(client, user)

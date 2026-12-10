@@ -1,11 +1,24 @@
 {
-  "login.qr": [".login-container img.qrcode-img", "img.qrcode-img", "div[class*='login-box'] img[src^='data:image']"],
-  "login.scanned": ["text=扫码成功", "text=请在手机上确认", ".qrcode-status-success"],
-  "login.refresh": ["text=点击刷新", "text=刷新二维码", ".qrcode .refresh"],
-  "login.to_qr": ["text=扫码登录", "div[class*='login-box'] img.css-wemwzq", "#login-btn", "button.login-btn"],
+  "login.qr": [
+    ".login-container img.qrcode-img",
+    "img.qrcode-img",
+    "div[class*='login-box'] img[src^='data:image']",
+    "div[class*='login-box'] img[src*='qrcode']",
+    "div[class*='login-box'] canvas"
+  ],
+  "login.scanned": ["text=扫码成功", "text=请在手机上确认", "text=请在手机上点击确认", ".qrcode-status-success"],
+  "login.refresh": ["text=点击刷新", "text=刷新二维码", "text=二维码已过期", "text=二维码已失效", ".qrcode .refresh"],
+  "login.to_qr": [
+    "text=扫码登录",
+    "text=二维码登录",
+    "div[class*='login-box-container'] > img",
+    "div[class*='login-box'] img.css-wemwzq"
+  ],
+  "login.form": ["input[placeholder*='手机号']", "input[placeholder*='手机']", "input[type='tel']"],
+  "nav.login": ["#login-btn", "button.login-btn", "button:text-is('登录')", "div.login-btn"],
   "login.wall": ["text=登录后查看更多内容", "text=请先登录"],
   "login.modal": [".login-container", "div.login-modal"],
-  "login.verify": ["text=身份验证", "text=短信验证", "text=获取验证码", "text=手机号验证"],
+  "login.verify": ["text=身份验证", "text=短信验证", "text=验证身份"],
   "captcha.mask": ["text=请完成安全验证", "#red-captcha", ".red-captcha", "iframe[src*='captcha']"],
   "toast.rate": [
     "div.d-toast:has-text('频繁')",

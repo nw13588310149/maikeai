@@ -7,6 +7,7 @@ import { ArrowRight, ExternalLink, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { buttonClass, LinkButton } from '@/components/ui/button'
+import { useImageViewer } from '@/components/ui/ImageViewer'
 import { artifactUrl } from '@/lib/api'
 import { beijingTime, dayParts } from '@/lib/calendar'
 import { platformName } from '@/lib/labels'
@@ -68,6 +69,7 @@ function FirstPublishedSheet({ fp, open, onClose }: { fp: FirstPublished; open: 
   const time = beijingTime(fp.published_at)
   const where = platforms?.find((p) => p.code === fp.platform)?.name || platformName(fp.platform)
   const shot = fp.artifact_id ? artifactUrl(fp.artifact_id) : ''
+  const viewer = useImageViewer()
 
   useEffect(() => {
     if (!open || revealed) return
@@ -107,9 +109,14 @@ function FirstPublishedSheet({ fp, open, onClose }: { fp: FirstPublished; open: 
 
                   {shot && !shotFailed ? (
                     <figure className="mt-5">
-                      <a href={shot} target="_blank" rel="noreferrer" className="block border border-mist bg-brand-wash">
+                      <button
+                        type="button"
+                        onClick={() => viewer.open([{ src: shot, alt: `发布后在${where}上的页面截图` }])}
+                        aria-label="全屏看截图"
+                        className="block w-full cursor-zoom-in border border-mist bg-brand-wash focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                      >
                         <img src={shot} alt={`发布后在${where}上的页面截图`} className="mx-auto block max-h-[46vh] w-auto max-w-full object-contain" onError={() => setShotFailed(true)} />
-                      </a>
+                      </button>
                       <figcaption className="mt-2 text-[13px] leading-5 text-navy-2">脉客助手发完时截的图，点开看大图。</figcaption>
                     </figure>
                   ) : (
@@ -141,6 +148,7 @@ function FirstPublishedSheet({ fp, open, onClose }: { fp: FirstPublished; open: 
               )}
             </div>
           </div>
+          {viewer.node}
         </D.Content>
       </D.Portal>
     </D.Root>

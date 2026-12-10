@@ -113,3 +113,9 @@ export function approvedMessage(content: Content): string {
     .sort((a, b) => ((a.scheduled_at || '') < (b.scheduled_at || '') ? -1 : 1))[0]
   return next ? `通过了，${whenLabel(next.scheduled_at)} 发布` : '通过了。还没有能发布的账号，接上之后会自动排期'
 }
+
+/** 点了「通过，现在发」之后的那句话。没有能发布的账号时不会马上发，要说清楚。 */
+export function approvedNowMessage(content: Content): string {
+  const going = content.publications.some((p) => p.state === 'scheduled' || p.state === 'queued' || p.state === 'publishing')
+  return going ? '通过了，马上开始发布，一两分钟内能看到结果' : '通过了。还没有能发布的账号，接上之后会自动排期'
+}

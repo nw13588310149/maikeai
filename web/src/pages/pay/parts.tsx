@@ -13,11 +13,11 @@ const YUAN_SIZE = {
   xl: { sign: 'text-[18px]', num: 'text-[36px]' },
 }
 
-/** 醒目的金额：¥ 小一号，数字用 Archivo。金额一律来自接口。 */
+/** 醒目的金额：品牌蓝（和 logo 同色），¥ 小一号，数字用 Archivo。金额一律来自接口。 */
 export function Yuan({ cents, size = 'lg', className }: { cents: number | null | undefined; size?: keyof typeof YUAN_SIZE; className?: string }) {
   const s = YUAN_SIZE[size]
   return (
-    <span className={cn('inline-flex items-baseline gap-0.5 text-navy', className)}>
+    <span className={cn('inline-flex items-baseline gap-0.5 text-brand', className)}>
       <span className={cn('font-semibold', s.sign)}>¥</span>
       <span className={cn('sky-num leading-none', s.num)}>{yuan(cents)}</span>
     </span>

@@ -270,9 +270,11 @@ export function reportFor(d: DemoDB, day: string) {
     replies,
     leads: leads.length,
     qualified: leads.filter((l) => (l.score ?? 0) >= 60).length,
+    won: 0,
     saved_minutes: saved,
     basis,
     highlights,
+    top_content: [],
   }
 }
 

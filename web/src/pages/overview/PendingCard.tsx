@@ -42,6 +42,8 @@ export function PendingCard({ onPreview, className }: { onPreview: (id: number) 
   const { data: team } = useTeam()
   const { data: checklist } = useChecklist()
   const [busyId, setBusyId] = useState<number | null>(null)
+  // 正在处理的是「通过，现在发」还是普通的「通过」
+  const [busyNow, setBusyNow] = useState(false)
 
   const drafts = data?.items ?? []
   const reviewTotal = counts?.review ?? data?.total ?? 0
@@ -62,14 +64,18 @@ export function PendingCard({ onPreview, className }: { onPreview: (id: number) 
     extras.push({ key: `blocker-${r.key}`, avatar: r.key, title: r.blocker.text, note: `${r.name}在等这个条件`, to: r.blocker.cta_path, label: r.blocker.cta_label })
   }
 
-  const approve = async (c: Content) => {
+  /** `now` 为真时不等排期时段，通过后马上发 */
+  const approve = async (c: Content, now = false) => {
     setBusyId(c.id)
+    setBusyNow(now)
     try {
-      const res = await api.post<Content>(`/contents/${c.id}/approve`, {})
+      const res = await api.post<Content>(`/contents/${c.id}/approve`, now ? { scheduled_at: new Date().toISOString() } : {})
       qc.setQueryData(studioKeys.content(c.id), res)
       for (const key of AFTER_APPROVE) void qc.invalidateQueries({ queryKey: [key] })
       const next = res.publications.find((p) => p.state === 'scheduled' || p.state === 'queued' || p.state === 'publishing')
-      toast.success(next?.scheduled_at ? `通过了，${whenLabel(next.scheduled_at)} 发到${platformName(next.platform)}` : '通过了。接上发布账号后会自动排期')
+      if (!next) toast.success('通过了。接上发布账号后会自动排期')
+      else if (now) toast.success(`通过了，马上发到${platformName(next.platform)}`)
+      else toast.success(next.scheduled_at ? `通过了，${whenLabel(next.scheduled_at)} 发到${platformName(next.platform)}` : '通过了')
     } catch (e) {
       showApiError(e)
     } finally {
@@ -148,12 +154,25 @@ export function PendingCard({ onPreview, className }: { onPreview: (id: number) 
                       <Button
                         size="sm"
                         variant="secondary"
-                        loading={busyId === c.id}
-                        disabled={busyId !== null && busyId !== c.id}
+                        loading={busyId === c.id && !busyNow}
+                        disabled={busyId !== null && !(busyId === c.id && !busyNow)}
                         onClick={() => void approve(c)}
-                        aria-label={`通过《${title}》`}
+                        aria-label={`通过《${title}》，按排期发布`}
                       >
                         通过
+                      </Button>
+                    )}
+                    {!mustFix && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        loading={busyId === c.id && busyNow}
+                        disabled={busyId !== null && !(busyId === c.id && busyNow)}
+                        onClick={() => void approve(c, true)}
+                        aria-label={`通过《${title}》，现在就发`}
+                        title="不等排期时段，通过后马上发"
+                      >
+                        现在发
                       </Button>
                     )}
                   </div>

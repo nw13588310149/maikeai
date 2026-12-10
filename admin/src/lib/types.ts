@@ -305,6 +305,8 @@ export interface AdminGenModel {
   enabled: boolean
   vendor_model: string
   api: GenKind
+  /** 同类里默认选它（工作台、助手） */
+  default?: boolean
 }
 
 export interface MediaConfigOut {
@@ -314,6 +316,11 @@ export interface MediaConfigOut {
   ark_base_url: string
   ark_api_key_set: boolean
   ark_api_key_hint: string
+  /** 火山方舟（doubao- 开头的型号）能不能用；关着时这些型号在工作台上选不了 */
+  ark_enabled: boolean
+  kdai_base_url: string
+  kdai_api_key_set: boolean
+  kdai_api_key_hint: string
   image_model: string
   image_size: string
   tts_model: string
@@ -587,7 +594,7 @@ export const RUNTIME_TEXT: Record<string, string> = {
 }
 
 export const CHANNEL: Record<string, string> = {
-  alipay: '支付宝', wechat: '微信', wechatAppPay: '微信 App', shengpay: '盛付通', lakalapay: '拉卡拉', bank: '银行转账', qrpay: '收款码',
+  alipay: '支付宝', alipayVibe: '支付宝次数包', wechat: '微信', wechatAppPay: '微信 App', shengpay: '盛付通', lakalapay: '拉卡拉', bank: '银行转账', qrpay: '收款码',
   balance: '余额', cardkey: '卡密', admin: '后台', mock: '模拟', invite: '邀请赠送',
 }
 

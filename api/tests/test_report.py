@@ -11,7 +11,7 @@ from api.mk import usage
 from .mk_helpers import FakeRunner, make_logged_in_account, register_merchant
 from .studio_helpers import build_team, make_content, merchant, workspace_of
 
-REPORT_KEYS = {"day", "produced", "published", "replies", "leads", "qualified", "saved_minutes", "basis", "highlights"}
+REPORT_KEYS = {"day", "produced", "published", "replies", "leads", "qualified", "won", "saved_minutes", "basis", "highlights", "top_content"}
 CHECKLIST_STEPS = [
     ("profile", "明确定位", "看定位", "/team"),
     ("team", "搭建团队", "看团队", "/team"),

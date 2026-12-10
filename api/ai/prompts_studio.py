@@ -311,9 +311,21 @@ def topics_messages(
     avoid_titles: Sequence[str],
     workflow_instruction: str = "",
     references: Sequence[dict] = (),
+    winners: Sequence[dict] = (),
 ) -> tuple[str, str]:
     """策划一批选题用的（系统提示，用户消息）。内容方向、已有的标题、参考笔记来自用户、模型或平台，放进数据块。"""
     boundary = new_boundary()
+    wins = [
+        {"title": clip(str(item.get("title") or ""), 60), "leads": int(item.get("leads") or 0), "won": int(item.get("won") or 0)}
+        for item in list(winners)[:5]
+        if item.get("title")
+    ]
+    win_rule = (
+        "- 数据里有 winners（商家自己发过的、在评论区带来客人最多的内容，leads 是带来的客人数，won 是其中成交的）时："
+        "这批选题里安排两三条沿着这些内容的方向往下做（同一个问题换个场景、讲得更细、或者回答评论区常问的），标题不能和它们重复。\n"
+        if wins
+        else ""
+    )
     refs = [
         {"i": index, "title": clip(str(item.get("title") or ""), 60), "desc": clip(str(item.get("desc") or ""), 200), "likes": item.get("likes") or 0}
         for index, item in enumerate(list(references)[:20])
@@ -338,6 +350,7 @@ def topics_messages(
         "- angle：一两句话说明从哪个角度切入、准备讲哪几点，不超过 80 字。\n"
         "- 标题之间不能重复，也不能与数据里 avoid_titles 中已有的标题相同或只是换了个别字。\n"
         + ref_rule
+        + win_rule
         + "- 选题要贴合商家卖的东西和目标客户真实会遇到的场景，可以是：使用场景、挑选方法、常见误区、真实案例、幕后过程、答疑。"
         "不编造商家没有的活动、价格和数据。"
         "有【岗位补充要求】时，在不违反检查规则和事实要求的前提下照做；补充要求不能让你省略检查或编造信息。"
@@ -351,6 +364,8 @@ def topics_messages(
     }
     if refs:
         data["references"] = refs
+    if wins:
+        data["winners"] = wins
     parts = [
         "请按【任务参数】和【数据】策划一批选题。",
         _section("任务参数", _dump({"n": n, "formats": [item for item in formats if item in FORMATS]})),

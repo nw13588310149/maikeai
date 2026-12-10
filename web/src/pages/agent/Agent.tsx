@@ -27,6 +27,8 @@ interface Summary {
   rate_bp: number
   invite_code: string | null
   direct_users: number
+  /** 邀请的人里发出过第一条内容的 */
+  active_users: number
   direct_agents: number
   pending_cents: number
   settled_cents: number
@@ -49,6 +51,9 @@ interface Downline {
   rate_bp: number | null
   paid_cents: number
   commission_cents: number
+  /** 发出过第一条内容才算用起来了 */
+  activated?: boolean
+  first_published_at?: string | null
 }
 interface CommissionRow {
   id: number
@@ -299,6 +304,11 @@ function Records({ s }: { s: Summary }) {
           </h2>
           <p className="text-[13px] leading-5 text-navy-2">
             已邀请 <span className="sky-num text-[16px] text-navy">{s.direct_users}</span> 人
+            {s.direct_users > 0 && (
+              <>
+                ，其中 <span className="sky-num text-[16px] text-navy">{s.active_users ?? 0}</span> 人已发出内容
+              </>
+            )}
           </p>
         </div>
         <Downlines s={s} />
@@ -400,6 +410,11 @@ function Downlines({ s }: { s: Summary }) {
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="min-w-0 truncate text-[14px] font-semibold leading-[22px] text-navy">{d.name}</span>
+                {d.activated ? (
+                  <Pill tone="positive">{d.first_published_at ? `${dateOnly(d.first_published_at)} 发出第一条` : '已发出第一条'}</Pill>
+                ) : (
+                  <Pill tone="neutral">还没发出内容</Pill>
+                )}
                 {d.agent_level > 0 && (
                   <Pill tone="accent">
                     {d.agent_level} 级代理 · {percent(d.rate_bp)}
