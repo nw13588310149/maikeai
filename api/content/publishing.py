@@ -17,6 +17,7 @@ from .. import notify
 from ..core.db import utcnow
 from ..core.errors import AppError, NotFound
 from ..mk import consts as mk_consts
+from ..mk.human_errors import human_error
 from ..mk.models import Activity, Artifact, Job, PlatformAccount
 from ..mk.queue import enqueue, register_cancelled_handler, register_lease_expired_handler, register_leased_handler
 from ..mk.results import register
@@ -111,11 +112,11 @@ def record_result(
         publication.state = consts.PUB_UNCERTAIN
         publication.published_at = publication.published_at or now
         publication.error_code = (error_code or "timeout")[:40]
-        publication.error = (error or "发布结果不确定，请人工核对")[:300]
+        publication.error = human_error(publication.error_code, error, context="publish", fallback="没能确认是否发出，请打开平台看一眼")[:300]
     elif status == mk_consts.JOB_FAILED:
         publication.state = consts.PUB_FAILED
         publication.error_code = (error_code or "internal")[:40]
-        publication.error = (error or "发布失败，请检查账号和内容后重试")[:300]
+        publication.error = human_error(publication.error_code, error, context="publish", fallback="没发出去，请稍后再试")[:300]
     else:
         raise AppError("发布结果不正确", code="invalid_result")
     if job is not None and publication.artifact_id is None:
@@ -128,7 +129,7 @@ def record_result(
     if status == mk_consts.JOB_UNCERTAIN:
         owner = _owner_id(db, publication.workspace_id)
         if owner:
-            notify.send(db, owner, "marketing", "发布结果需要核对", "执行端没有确认这条内容是否已发出，请打开发布记录核对。", f"/content?id={publication.content_id}", f"publication-uncertain:{publication.id}")
+            notify.send(db, owner, "marketing", "发布结果需要核对", "脉客助手没有确认这条内容是否已发出，请打开发布记录核对。", f"/content?id={publication.content_id}", f"publication-uncertain:{publication.id}")
     elif status == mk_consts.JOB_DONE:
         owner = _owner_id(db, publication.workspace_id)
         if owner:

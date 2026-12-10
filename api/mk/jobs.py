@@ -21,6 +21,7 @@ from ..core.errors import AppError
 from ..models import Workspace, WorkspaceSubscription
 from ..workspaces.service import is_active
 from . import consts, platforms
+from .human_errors import human_error
 from .browse import job_mk_routine
 from .grants import check_and_record
 from .inbox import job_mk_inbox, job_mk_inbox_reply
@@ -49,7 +50,7 @@ def job_mk_leases(db: Session) -> int:
         account = db.get(PlatformAccount, job.account_id) if job.account_id else None
         if account and account.state != consts.ACCOUNT_REMOVED:
             account.state = consts.ACCOUNT_NEED_LOGIN
-            account.status_note = job.error or "登录未成功，请重新登录"
+            account.status_note = human_error(job.error_code, job.error, fallback="登录没成功，请重新扫码")[:200]
     rows = db.scalars(
         select(Job).where(
             Job.kind == consts.KIND_LOGIN,
@@ -64,11 +65,11 @@ def job_mk_leases(db: Session) -> int:
         account = db.get(PlatformAccount, job.account_id) if job.account_id else None
         job.status = consts.JOB_EXPIRED
         job.error_code = consts.ERR_TIMEOUT
-        job.error = "执行端离线，登录任务已过期"
+        job.error = "脉客助手离线，登录任务已过期"
         job.finished_at = now
         if account:
             account.state = consts.ACCOUNT_NEED_LOGIN
-            account.status_note = "执行端离线，登录任务已过期"
+            account.status_note = "脉客助手离线，登录已超时，请重新扫码"
         count += 1
     db.commit()
     return count
@@ -101,8 +102,8 @@ def job_mk_health(db: Session) -> int:
                     db,
                     user_id,
                     "marketing",
-                    "执行端离线",
-                    f"{runner.name if runner else '执行端'} 已离线，请检查电脑端程序。",
+                    "脉客助手离线了",
+                    f"{runner.name if runner else '脉客助手'} 暂时离线，请打开电脑上的脉客助手后再继续。",
                     "/runners",
                     f"runner-offline:{account.runner_id}:{now:%Y%m%d}",
                 )

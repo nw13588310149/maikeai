@@ -13,7 +13,7 @@ import { artifactUrl } from '@/lib/api'
 import { ACTIVITY_STATE_NAMES, dayKeyOf, useActivities, type Activity, type ActivityState, type BrowseSession } from '@/lib/automation'
 import { cn } from '@/lib/cn'
 import { timeShort } from '@/lib/format'
-import type { PillTone } from '@/lib/labels'
+import { friendlyError, type PillTone } from '@/lib/labels'
 
 import { ACTION_ICONS, IS_DEMO } from './shared'
 
@@ -97,7 +97,7 @@ export function ActivityRow({ activity: a, accountName, onShot }: { activity: Ac
           </p>
         )}
         {a.text && <p className="mt-2 whitespace-pre-wrap rounded-xl bg-ground px-3 py-2 text-[14px] leading-[22px] text-navy [overflow-wrap:anywhere]">{a.text}</p>}
-        {a.error && <p className={cn('mt-1 text-[13px] leading-5', a.state === 'failed' ? 'text-danger-deep' : a.state === 'uncertain' ? 'text-sun-deep' : 'text-navy-2')}>{a.error}</p>}
+        {a.error && <p className={cn('mt-1 text-[13px] leading-5', a.state === 'failed' ? 'text-danger-deep' : a.state === 'uncertain' ? 'text-sun-deep' : 'text-navy-2')}>{friendlyError(null, a.error)}</p>}
         {(a.artifact_id || a.state === 'pending_review') && (
           <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
             {a.artifact_id && (

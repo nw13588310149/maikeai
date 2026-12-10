@@ -8,6 +8,7 @@ import { CardSkeleton, Empty, ErrorState, toast } from '@/components/ui/feedback
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { relative } from '@/lib/format'
+import { friendlyText } from '@/lib/labels'
 import { keys } from '@/lib/queries'
 import type { Message, Paged } from '@/lib/types'
 
@@ -48,7 +49,7 @@ export default function Messages() {
     <div className="max-w-[900px]">
       <PageHeader
         title="消息通知"
-        subtitle={unread > 0 ? `有 ${unread} 条未读提醒，点击条目可直达对应页面处理` : '套餐到期、账号状态变化、执行端离线与发送核对提醒都会通知在这里'}
+        subtitle={unread > 0 ? `有 ${unread} 条未读提醒，点击条目可直达对应页面处理` : '套餐到期、账号状态变化、脉客助手离线与发送核对提醒都会通知在这里'}
         actions={
           unread > 0 && (
             <Button
@@ -91,7 +92,7 @@ export default function Messages() {
                     <span className={cn('truncate text-[14px] text-navy', !m.read && 'font-semibold')}>{m.title}</span>
                     <span className="shrink-0 text-[12px] text-navy-2 num">{relative(m.created_at)}</span>
                   </span>
-                  <span className="mt-1 block whitespace-pre-wrap text-[13px] leading-5 text-navy-2">{m.body}</span>
+                  <span className="mt-1 block whitespace-pre-wrap text-[13px] leading-5 text-navy-2">{friendlyText(m.body)}</span>
                 </span>
               </button>
             </li>

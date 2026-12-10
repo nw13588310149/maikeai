@@ -14,6 +14,7 @@ from .. import notify
 from ..core.crypto import encrypt_json
 from ..core.db import utcnow
 from . import consts, inbox, nurture, platforms
+from .human_errors import human_error
 from .grants import add_activity, routine_stop, sync_action_activity
 from .models import Artifact, BrowseSession, Campaign, Item, Job, Lead, OutreachAction, PlatformAccount, SelectorConfig
 from .phase2_service import add_usage
@@ -100,8 +101,8 @@ def _handle_common_error(db: Session, job: Job, error_code: str | None, error: s
         account.state = consts.ACCOUNT_RISK_PAUSED
         account.risk_code = error_code
         account.risk_at = utcnow()
-        account.status_note = error or "账号触发平台风控，已暂停"
-        _notify_account(db, account, "账号已风控暂停", account.status_note, f"risk:{account.id}:{error_code}:{utcnow():%Y%m%d}")
+        account.status_note = human_error(error_code, error, fallback="账号触发平台提醒，已先暂停")[:200]
+        _notify_account(db, account, "账号已暂停", account.status_note, f"risk:{account.id}:{error_code}:{utcnow():%Y%m%d}")
         cancel_queued(db, account_id=account.id, write_only=True)
         # 碰到验证码、频繁就停：排着的搜索、读评论也不再跑，恢复后下一轮扫描会重新派
         cancel_queued(db, account_id=account.id, kinds=(consts.KIND_SEARCH, consts.KIND_FETCH_COMMENTS))
@@ -113,7 +114,7 @@ def _handle_common_error(db: Session, job: Job, error_code: str | None, error: s
         same_incident = account.risk_at is not None and utcnow() - account.risk_at < timedelta(minutes=SAME_INCIDENT_MINUTES)
         routine_stop(account)
         account.state = consts.ACCOUNT_NEED_LOGIN
-        account.status_note = error or "登录已失效，请重新登录"
+        account.status_note = human_error(error_code, error, fallback="登录已过期，请重新扫码登录")[:200]
         if not same_incident:
             _notify_account(db, account, "账号需要重新登录", account.status_note, f"need-login:{account.id}:{utcnow():%Y%m%d}")
         cancel_queued(db, account_id=account.id, write_only=True)

@@ -37,6 +37,7 @@ import { ApiError, api, mediaUrl } from '@/lib/api'
 import { addDays, beijingTime, dayFromIso, dayLabel, dayParts, whenLabel, type DayParts } from '@/lib/calendar'
 import { cn } from '@/lib/cn'
 import { studioPath } from '@/lib/gen'
+import { friendlyError } from '@/lib/labels'
 import { showApiError } from '@/lib/queries'
 import {
   FORMAT_NAMES,
@@ -76,15 +77,21 @@ function useRefresh() {
 
 // ───────── 内容 ─────────
 
-/** 卡片上状态标签下面的那一行：发到哪、什么时候发，或者哪里出了问题。 */
+/** 卡片上状态标签下面的那一行：发到哪、什么时候发，或者哪里出了问题。每个账号只看最新的一条（和后端看板分栏一致）。 */
 function cardNote(c: Content, platformLabel: (code: string) => string): { text: string; tone?: 'bad' | 'turn' } | null {
   if (c.status === 'generating' || c.status === 'draft') return null
-  if (c.status === 'failed') return { text: c.error || '没做成，点开可以重新做', tone: 'bad' }
-  const pubs = c.publications.filter((p) => p.state !== 'cancelled')
+  if (c.status === 'failed') return { text: friendlyError(null, c.error, '没做成，点开可以重新做'), tone: 'bad' }
+  const latestByAccount = new Map<number, Publication>()
+  for (const p of c.publications) {
+    if (p.state === 'cancelled') continue
+    const prev = latestByAccount.get(p.account.id)
+    if (!prev || p.id > prev.id) latestByAccount.set(p.account.id, p)
+  }
+  const pubs = Array.from(latestByAccount.values())
   const uncertain = pubs.find((p) => p.state === 'uncertain')
   if (uncertain) return { text: `要你核对：${platformLabel(uncertain.platform)}上发出去没有`, tone: 'turn' }
   const failed = pubs.find((p) => p.state === 'failed')
-  if (failed) return { text: failed.error || `${platformLabel(failed.platform)}没发出去`, tone: 'bad' }
+  if (failed) return { text: friendlyError(failed.error_code, failed.error, `${platformLabel(failed.platform)}没发出去`), tone: 'bad' }
   const next = pubs
     .filter((p) => p.state === 'scheduled' || p.state === 'queued' || p.state === 'publishing')
     .sort((a, b) => ((a.scheduled_at || '') < (b.scheduled_at || '') ? -1 : 1))[0]

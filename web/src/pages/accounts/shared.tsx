@@ -9,7 +9,7 @@ import { toast } from '@/components/ui/feedback'
 import { Checkbox } from '@/components/ui/form'
 import { api, ApiError, isNotOpen, NOT_OPEN_TEXT } from '@/lib/api'
 import type { ActionKey } from '@/lib/automation'
-import { platformName, translateErrorCode, type StateMeta } from '@/lib/labels'
+import { friendlyText, platformName, translateErrorCode, type StateMeta } from '@/lib/labels'
 import { keys } from '@/lib/queries'
 import type { Account, AccountDetail } from '@/lib/types'
 
@@ -18,9 +18,9 @@ export const IS_DEMO = import.meta.env.VITE_DEMO === '1'
 
 export const DEFAULT_RISK_NOTICE = '自动发布、评论和私信属于第三方自动化工具，可能违反各平台用户协议，账号可能面临限流或封禁风险，请使用保守节奏。'
 
-/** 给商家看的文字里，执行端一律叫「脉客助手」。 */
+/** 给商家看的文字里，执行端一律叫「脉客助手」，同时拦截看不懂的底层技术报错。 */
 export function merchantText(text: string | null | undefined): string {
-  return (text ?? '').replace(/本地执行端|执行端/g, '脉客助手')
+  return friendlyText(text)
 }
 
 const RISK_TEXT: Record<string, { label: string; guide: string }> = {

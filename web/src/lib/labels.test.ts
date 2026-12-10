@@ -6,6 +6,9 @@ import {
   actionStateMeta,
   campaignStatusMeta,
   capabilityName,
+  friendlyError,
+  friendlyLiveText,
+  friendlyText,
   hitExplanation,
   intentMeta,
   leadStatusMeta,
@@ -98,6 +101,25 @@ describe('状态与错误码文案映射', () => {
       expect(msg).not.toMatch(FORBIDDEN_INTERNAL_WORDS)
     }
     expect(translateErrorCode('unknown_code', '自定义兜底')).toBe('自定义兜底')
+  })
+
+  it('面向商家的报错与实时日志自动清洗选择器键名、英文异常和内部术语', () => {
+    const pubErr = friendlyError('selector_broken', '页面上没有 publish.video_input')
+    expect(pubErr).not.toContain('publish.video_input')
+    expect(pubErr).toContain('平台页面刚有调整')
+
+    // 即使没有错误码（例如活动记录里的历史原文），也能拦截选择器键名和英文异常
+    expect(friendlyError(null, '页面上没有 publish.video_input')).not.toContain('publish.video_input')
+    expect(friendlyError(null, 'TargetClosedError: page closed')).not.toContain('TargetClosedError')
+    expect(friendlyError('rejected', '视频时长不能超过 15 分钟')).toBe('视频时长不能超过 15 分钟')
+
+    // 实时动作日志保留前缀，把括号里的技术报错换成人话
+    const live = friendlyLiveText('没有成功：发布作品（页面上没有 publish.video_input）')
+    expect(live).toContain('没有成功：发布作品')
+    expect(live).not.toContain('publish.video_input')
+
+    // 站内信把「执行端」统一成「脉客助手」
+    expect(friendlyText('执行端没有确认这条内容是否已发出')).toBe('脉客助手没有确认这条内容是否已发出')
   })
 })
 

@@ -13,6 +13,7 @@ import { toast } from '@/components/ui/feedback'
 import { Drawer } from '@/components/ui/overlay'
 import { api, liveFrameUrl } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { friendlyLiveText } from '@/lib/labels'
 import { keys, useRunners } from '@/lib/queries'
 import type { Account, AccountJob, AccountLive, LiveEvent } from '@/lib/types'
 
@@ -315,7 +316,7 @@ export function LivePanel({ account, onClose }: { account: Account | null; onClo
                         /^(开始|完成|没有成功|结果不确定)/.test(ev.text) && 'font-semibold',
                       )}
                     >
-                      {ev.text}
+                      {friendlyLiveText(ev.text)}
                     </span>
                   </li>
                 ))}

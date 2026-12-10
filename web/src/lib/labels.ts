@@ -210,19 +210,20 @@ export function campaignStatusMeta(status: CampaignStatus): StateMeta {
 // ───────── 错误码翻译（任务与业务接口） ─────────
 
 const ERROR_CODE_TEXT: Record<string, string> = {
-  need_login: '账号登录已失效，请前往「平台账号」重新扫码登录。',
-  captcha: '平台弹出验证，系统已暂停这个账号，请在「平台账号」里点「去处理」完成验证。',
-  rate_limited: '发送频率触发平台限制，系统已自动暂停该账号，建议休息一段时间后再恢复。',
-  account_restricted: '平台限制了这个账号的互动权限，请在浏览器中查看平台通知。',
-  target_gone: '这条内容或评论已被作者删除，无法继续回复。',
+  need_login: '账号登录已过期，请前往「账号」页重新扫码登录。',
+  captcha: '平台要求做一次安全验证，系统已暂停这个账号，请在「账号」页点「去处理」完成验证。',
+  rate_limited: '操作频率触发平台限制，系统已自动暂停该账号，建议休息几个小时后再恢复。',
+  account_restricted: '平台限制了这个账号的部分权限，请到平台上查看通知。',
+  target_gone: '这条内容或评论已被删除，无法继续操作。',
   not_allowed: '对方关闭了评论或私信权限，无法发送。',
-  selector_broken: '平台页面刚刚更新，系统暂时没定位到输入框，技术团队已收到提醒，请稍后再试。',
-  timeout: '操作超时，可能是网络波动或页面加载过慢。',
-  network: '网络连接中断，请检查执行端电脑的网络状况。',
-  browser_crashed: '执行端浏览器意外关闭，请检查执行端程序是否正常运行。',
-  unsupported: '当前平台暂不支持这项触达方式。',
+  selector_broken: '平台页面刚有调整，暂时没法完成这一步，技术已收到提醒，请稍后再试。',
+  timeout: '操作超时了，可能是网络偏慢或页面加载时间较长，请稍后再试。',
+  network: '网络连接中断，请检查运行脉客助手的电脑网络状况。',
+  browser_crashed: '脉客助手里的浏览器意外关闭了，请重新打开脉客助手再试。',
+  unsupported: '当前平台暂不支持这项操作。',
   cancelled: '任务已取消。',
-  internal: '执行过程中发生意外错误，请稍后重试。',
+  not_published: '核对后确认没有发出去。',
+  internal: '执行时出了点小状况，请稍后再试。',
   subscription_required: '当前套餐已到期或未开通，续费后即可继续操作。',
   ai_quota_exceeded: '本月 AI 额度已用完，请升级套餐或等待下月初自动重置。',
   seat_limit: '当前套餐的平台账号数量已达上限，升级套餐即可增加可用账号数。',
@@ -231,10 +232,65 @@ const ERROR_CODE_TEXT: Record<string, string> = {
   pair_code_invalid: '配对码无效或已过期，请重新生成配对码。',
 }
 
+/** 识别普通用户看不懂的技术术语（选择器键名、英文异常、代码定位表达式等） */
+const TECH_JARGON =
+  /\b(?:publish|login|nav|user|search|post|comments?|reply|captcha|toast|inbox|dm)\.[a-z0-9_]+\b|\b(?:selector_broken|need_login|rate_limited|account_restricted|browser_crashed|target_gone|not_allowed|TimeoutError|TargetClosedError|Exception|Traceback|Playwright|Patchright|ElementHandle|Locator|NoneType|ECONNREFUSED|ETIMEDOUT)\b|\[data-e2e=|>>\s*visible=|role=\w+\[/i
+
+const SELECTOR_JARGON =
+  /页面上没有\s*[a-z_]+\.[a-z0-9_]+|无法在\s*[a-z_]+\.[a-z0-9_]+\s*里|找不到元素\s*[a-z_]+\.[a-z0-9_]+/i
+
+/** 统一称呼并清洗面向商家的普通文本（把内部术语「执行端」和底层技术报错换成人话） */
+export function friendlyText(text: string | null | undefined, fallback = ''): string {
+  const raw = (text ?? '').trim()
+  if (!raw) return fallback
+  const normalized = raw.replace(/本地执行端|执行端/g, '脉客助手')
+  if (SELECTOR_JARGON.test(normalized)) {
+    return '平台页面刚有调整，暂时没法完成这一步，技术已收到提醒，请稍后再试。'
+  }
+  if (TECH_JARGON.test(normalized)) {
+    return fallback || '执行时出了点小状况，请稍后再试。'
+  }
+  return normalized
+}
+
+/** 清洗实时动作记录里的单行文字（保留「没有成功：发布作品」等前缀，把括号里的技术细节换成人话） */
+export function friendlyLiveText(text: string | null | undefined): string {
+  const raw = (text ?? '').trim()
+  if (!raw) return ''
+  const normalized = raw.replace(/本地执行端|执行端/g, '脉客助手')
+  if (!SELECTOR_JARGON.test(normalized) && !TECH_JARGON.test(normalized)) return normalized
+  const match = normalized.match(/^([^（(]+)[（(](.+)[）)]$/)
+  if (match) {
+    const inner = SELECTOR_JARGON.test(match[2])
+      ? '平台页面刚有调整，技术已收到提醒，请稍后再试'
+      : '执行时出了点小状况，请稍后再试'
+    return `${match[1]}（${inner}）`
+  }
+  return friendlyText(normalized, '执行时出了点小状况，请稍后再试')
+}
+
 export function translateErrorCode(code: string | null | undefined, fallback?: string | null): string {
   if (code && ERROR_CODE_TEXT[code]) return ERROR_CODE_TEXT[code]
-  if (fallback) return fallback
+  if (fallback) return friendlyText(fallback, '操作未能完成，请稍后重试。')
   return '操作未能完成，请稍后重试。'
+}
+
+/** 面向普通商家的报错展示：优先把技术类错误码和混入代码/选择器键名的原文转成人话 */
+export function friendlyError(code: string | null | undefined, raw: string | null | undefined, fallback = '操作未能完成，请稍后重试。'): string {
+  const c = (code ?? '').trim()
+  if (
+    c &&
+    ['selector_broken', 'internal', 'browser_crashed', 'timeout', 'network', 'need_login', 'captcha', 'rate_limited', 'account_restricted'].includes(c)
+  ) {
+    return ERROR_CODE_TEXT[c] ?? fallback
+  }
+  const cleaned = (raw ?? '').trim().replace(/本地执行端|执行端/g, '脉客助手')
+  if (cleaned && !SELECTOR_JARGON.test(cleaned) && !TECH_JARGON.test(cleaned)) {
+    return cleaned
+  }
+  if (c && ERROR_CODE_TEXT[c]) return ERROR_CODE_TEXT[c]
+  if (cleaned && SELECTOR_JARGON.test(cleaned)) return ERROR_CODE_TEXT.selector_broken
+  return fallback
 }
 
 // ───────── 文本检查命中词解释与高亮切分 ─────────

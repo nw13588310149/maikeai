@@ -24,6 +24,7 @@ import { cn } from '@/lib/cn'
 import { HOST_EFFECT, hostRoleOf, isRoleKey } from '@/lib/flowNodes'
 import { studioPath } from '@/lib/gen'
 import { AssetVideo } from '@/pages/studio/GenMedia'
+import { friendlyError } from '@/lib/labels'
 import { showApiError, usePlatforms } from '@/lib/queries'
 import { FORMAT_NAMES, PUBLICATION_STATE_NAMES, ROLE_NAMES, type Content, type ContentFlowNote, type Publication, type RoleKey, type Staff } from '@/lib/studio'
 import { studioKeys, useContent, useTeam } from '@/lib/studioQueries'
@@ -119,7 +120,7 @@ function PublicationRow({ pub, run, busy }: { pub: Publication; run: ReturnType<
         </span>
       </div>
 
-      {pub.state === 'failed' && <p className="mt-1.5 text-[13px] leading-5 text-danger-deep">{pub.error || '没发出去'}</p>}
+      {pub.state === 'failed' && <p className="mt-1.5 text-[13px] leading-5 text-danger-deep">{friendlyError(pub.error_code, pub.error, '没发出去，可以点下面的「再发一次」')}</p>}
       {pub.state === 'uncertain' && (
         <p className="mt-1.5 text-[13px] leading-5 text-danger-deep">
           没能确认这条发出去没有。为了不发重，系统不会自己再发一遍。请打开平台看一眼，再告诉我结果。
@@ -141,7 +142,7 @@ function PublicationRow({ pub, run, busy }: { pub: Publication; run: ReturnType<
           )}
           {viewer.node}
           <div className="mt-1.5 flex flex-wrap items-center gap-x-4 text-[13px] text-navy-2">
-            {pub.artifact_id && <span>执行端发完时截的图</span>}
+            {pub.artifact_id && <span>脉客助手发完时截的图</span>}
             {pub.url && (
               <a href={pub.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-navy underline">
                 去平台上看
