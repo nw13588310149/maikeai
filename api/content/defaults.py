@@ -48,7 +48,7 @@ SETTING_DEFAULTS: dict[str, Any] = {
 # - Seedream 5.5：文生图用 /text-to-image，带参考图自动换成 /edit（1–10 张，这边开 4 张）；固定几档尺寸，1K / 1.5K / 2K 都有
 # - Nano Banana 2：比例加 1k / 2k / 4k 档位；带参考图换成 /edit
 # - GPT Image 2：尺寸随便写（16 的倍数）；带参考图换成 /edit（1–10 张）
-# - 万相 3.0：一个型号同时管文生、首帧、首尾帧；480p–1080p，2–30 秒
+# - 万相 3.0（alibaba/wan-3.0/image-to-video）：聚合站实际开通的是图生/首尾帧，480p–1080p，支持音频；纯文生视频走百炼 wan2.7-t2v
 # - Seedance 2.5：只有图生（首帧、首尾帧），没有文生；比例跟着首帧走；4–30 秒，自带音频
 # - 可灵 3.0 Pro：可灵在聚合站上最高的一档（另有 std、turbo）；只有图生（首帧、首尾帧）；只有 1080P；3–15 秒
 # - 海螺 H3 Max（minimax/h3-max/image-to-video）：MiniMax 在聚合站上最高的一档；只有图生（首帧、首尾帧）；比例跟着首帧走；
@@ -93,9 +93,9 @@ DEFAULT_GEN_MODELS: list[dict[str, Any]] = [
         "units_each": 40, "note": "", "enabled": True, "vendor_model": "openai/gpt-image-2/text-to-image", "api": "image",
     },
     {
-        "id": "wan-3.0", "name": "万相 3.0", "vendor": "阿里巴巴", "kind": "video", "modes": ["t2v", "i2v", "frames"],
+        "id": "wan-3.0", "name": "万相 3.0", "vendor": "阿里巴巴", "kind": "video", "modes": ["i2v", "frames"],
         "ratios": _RATIOS, "resolutions": ["720P", "1080P"], "seconds": [5, 10, 15], "max_count": 1, "max_refs": 1,
-        "units_each": 300, "note": "", "enabled": True, "vendor_model": "alibaba/wan-3.0-video", "api": "video",
+        "units_each": 300, "note": "", "enabled": True, "vendor_model": "alibaba/wan-3.0/image-to-video", "api": "video",
     },
     {
         "id": "seedance-2.5", "name": "Seedance 2.5", "vendor": "字节跳动", "kind": "video", "modes": ["i2v", "frames"],
