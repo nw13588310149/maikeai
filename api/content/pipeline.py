@@ -112,6 +112,8 @@ def recut(db: Session, item: ContentItem, instruction: str) -> ContentItem:
     """一句话重剪：让模型按要求改脚本，再重新合成（契约第 15.6 节，5 额度）。"""
     if item.format not in consts.VIDEO_FORMATS:
         raise AppError("只有视频可以重剪", code="invalid_format")
+    if (item.brief or {}).get("fixed_video"):
+        raise AppError("这段视频是你选好的现成素材，不能重剪", code="invalid_state")
     if item.status not in (consts.CONTENT_DRAFT, consts.CONTENT_FAILED, consts.CONTENT_REJECTED) or not item.script:
         raise AppError("当前状态不能重剪", code="invalid_state")
     script = item.script
@@ -266,6 +268,12 @@ def _cover(db: Session, item: ContentItem) -> None:
     first = db.get(Asset, int(item.asset_ids[0])) if item.asset_ids else None
     if first is not None and first.kind == consts.ASSET_IMAGE:
         background = Path(storage.local_path(first.path)).read_bytes()
+    elif item.video_asset_id:
+        video = db.get(Asset, int(item.video_asset_id))
+        if video is not None and video.thumb_path:
+            thumb_file = Path(storage.local_path(video.thumb_path))
+            if thumb_file.exists():
+                background = thumb_file.read_bytes()
     text = (item.brief or {}).get("cover_text") or (item.script or {}).get("cover_text") or item.title
     data = render_cover(text, background=background, seed=str(item.id))
     cover = create_asset_from_bytes(db, item.workspace_id, data, filename=f"cover-{item.id}.jpg", content_type="image/jpeg", source=consts.SOURCE_COVER, meta={"content_id": item.id})
@@ -277,11 +285,57 @@ def _cover(db: Session, item: ContentItem) -> None:
 # ───────── 视频 ─────────
 
 
+def _write_fixed_video_copy(db: Session, item: ContentItem, prefs) -> None:
+    """直接用现成视频素材做内容：不写分镜、不重剪，只给这段视频写标题、正文、话题和封面字。"""
+    if item.title and item.body:
+        _step_skip(db, item, consts.STEP_WRITE)
+        return
+    _step_start(db, item, consts.STEP_WRITE)
+    if item.origin != consts.ORIGIN_GIFT:
+        check_ai_quota(db, item.workspace_id, consts.AI_UNITS_WRITE)
+    data = item.brief or {}
+    hints: list[str] = []
+    if data.get("instruction"):
+        hints.append(str(data["instruction"]))
+    if data.get("video_description"):
+        hints.append("视频画面：" + str(data["video_description"]))
+    if data.get("video_tags"):
+        hints.append("视频标签：" + "、".join(str(t) for t in data["video_tags"]))
+    draft = write_post(
+        llm_config(db),
+        brand_brief(db, item.workspace_id),
+        topic=data.get("topic", ""),
+        angle=data.get("angle", ""),
+        pillar=data.get("pillar", ""),
+        n_images=0,
+        instruction="\n".join(hints),
+        platform="douyin",
+        risk=post_risk(db, "douyin"),
+        workflow_instruction=_creator_instruction(item, prefs),
+    )
+    item.title = draft.title[:120]
+    item.body = draft.body
+    item.hashtags = list(draft.hashtags)[:20]
+    item.brief = {**data, "cover_text": draft.cover_text}
+    item.check_result = {
+        "ok": draft.check.ok,
+        "hits": [hit.__dict__ for hit in draft.check.hits],
+        "notes": [{"role": "reviewer", "text": instruction} for instruction in prefs.reviewer_instructions],
+    }
+    item.ai = {"model": draft.model, "units": consts.AI_UNITS_WRITE}
+    if item.origin != consts.ORIGIN_GIFT:
+        add_usage(db, item.workspace_id, "ai_units", consts.AI_UNITS_WRITE)
+    _step_done(db, item, consts.STEP_WRITE)
+
+
 def _produce_video(db: Session, item: ContentItem) -> None:
     prefs = get_prefs(db, item.workspace_id)
     if item.video_asset_id and _alive(db, item.video_asset_id):
-        for key in consts.FORMAT_STEPS[item.format][:-1]:
-            _step_skip(db, item, key)
+        if (item.brief or {}).get("fixed_video"):
+            _write_fixed_video_copy(db, item, prefs)
+        else:
+            for key in consts.FORMAT_STEPS[item.format][:-1]:
+                _step_skip(db, item, key)
     else:
         _script(db, item, prefs)
         if item.format == consts.FORMAT_AI_VIDEO:

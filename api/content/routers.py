@@ -46,6 +46,7 @@ class ContentIn(BaseModel):
     brief: str = Field(default="", max_length=1000)
     topic_id: int | None = None
     asset_ids: list[int] = Field(default_factory=list, max_length=20)
+    video_asset_id: int | None = None
 
 
 class ContentEditIn(BaseModel):
@@ -169,6 +170,7 @@ def create_content(body: ContentIn, ws: Workspace = Depends(current_workspace), 
         instruction=body.brief,
         topic_id=body.topic_id,
         asset_ids=body.asset_ids,
+        video_asset_id=body.video_asset_id,
         user_id=user.id,
     )
     if topic is not None:

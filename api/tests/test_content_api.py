@@ -299,3 +299,66 @@ def test_mix_cut_script_edit_and_recut(client, db, studio):
     image_only = make_content(client, db, user["h"])
     refused = client.post(f"/api/v1/contents/{image_only['id']}/recut", headers=user["h"], json={"instruction": "x"})
     assert refused.status_code == 400
+
+
+def test_content_from_existing_video_asset_does_not_regenerate(client, db, studio):
+    """用已有视频素材做内容（video_asset_id）：原样复用该视频，只写文案和做封面，绝不重新生成或混剪视频。"""
+    from api.content import consts
+    from api.content.models import Asset
+    from api.media import get_storage, new_rel_path
+
+    user = merchant(client, db, "13994000015")
+    ws_id = workspace_of(db, user).id
+    storage = get_storage()
+    rel = new_rel_path(ws_id, "video", "mp4")
+    thumb_rel = new_rel_path(ws_id, "thumb", "jpg")
+    storage.save(rel, b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom")
+    storage.save(thumb_rel, image_bytes((60, 140, 220)))
+    video = Asset(
+        workspace_id=ws_id, kind=consts.ASSET_VIDEO, source=consts.SOURCE_AI,
+        name="ready.mp4", path=rel, thumb_path=thumb_rel, mime="video/mp4",
+        size=24, width=720, height=1280, duration_ms=5000, sha256="a" * 64,
+        tags=["可颂", "现烤"], description="门店实拍可颂出炉特写",
+        status=consts.ASSET_READY, draft=True,
+    )
+    db.add(video)
+    db.commit()
+
+    # 校验入参拒绝：不存在的 ID、图片素材、图文格式
+    img = upload(client, user["h"], name="图.png").json()
+    assert client.post("/api/v1/contents", headers=user["h"], json={"format": "mix_cut", "topic": "x", "video_asset_id": 999999}).status_code == 400
+    assert client.post("/api/v1/contents", headers=user["h"], json={"format": "mix_cut", "topic": "x", "video_asset_id": img["id"]}).status_code == 400
+    assert client.post("/api/v1/contents", headers=user["h"], json={"format": "image_text", "topic": "x", "video_asset_id": video.id}).status_code == 400
+
+    created = client.post(
+        "/api/v1/contents", headers=user["h"],
+        json={"format": "ai_video", "topic": "清晨现烤可颂", "video_asset_id": video.id},
+    )
+    assert created.status_code == 200, created.text
+    body = created.json()
+    assert body["video"]["id"] == video.id
+    assert body["declare_ai"] is True
+    assert [step["key"] for step in body["progress"]] == ["write", "cover"]
+    db.refresh(video)
+    assert video.draft is False  # 草稿自动转正进素材库
+
+    run_media(db)
+    done = client.get(f"/api/v1/contents/{body['id']}", headers=user["h"]).json()
+    assert done["status"] == "draft", done["error"]
+    assert done["video"]["id"] == video.id
+    assert done["title"] and done["body"] and done["cover"]
+    assert done["script"] is None
+    assert [step["state"] for step in done["progress"]] == ["done", "done"]
+
+    # 现成视频不允许重剪、改脚本或重做视频
+    assert client.post(f"/api/v1/contents/{body['id']}/recut", headers=user["h"], json={"instruction": "快一点"}).status_code == 400
+    assert client.post(f"/api/v1/contents/{body['id']}/regenerate", headers=user["h"], json={"part": "video"}).status_code == 400
+    assert client.put(f"/api/v1/contents/{body['id']}/script", headers=user["h"], json={"shots": [{"source": "asset", "asset_id": img["id"]}]}).status_code == 400
+
+    # 重写文案时必须继续保留原视频不丢失
+    redo = client.post(f"/api/v1/contents/{body['id']}/regenerate", headers=user["h"], json={"part": "text"})
+    assert redo.status_code == 200, redo.text
+    assert redo.json()["video"]["id"] == video.id
+    run_media(db)
+    after = client.get(f"/api/v1/contents/{body['id']}", headers=user["h"]).json()
+    assert after["status"] == "draft" and after["video"]["id"] == video.id and after["title"]

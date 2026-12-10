@@ -55,6 +55,11 @@ def queue_produce(db: Session, item: ContentItem, **payload: Any) -> RenderJob:
     return job
 
 
+def is_fixed_video(item: ContentItem) -> bool:
+    """是否直接用一段现成视频素材做的内容（不写分镜、不重剪、不重新生成视频）。"""
+    return bool((item.brief or {}).get("fixed_video"))
+
+
 def create_item(
     db: Session,
     workspace_id: int,
@@ -67,6 +72,7 @@ def create_item(
     instruction: str = "",
     topic_id: int | None = None,
     asset_ids: Sequence[int] = (),
+    video_asset_id: int | None = None,
     draft: PostDraft | None = None,
     user_id: int | None = None,
 ) -> ContentItem:
@@ -74,9 +80,22 @@ def create_item(
 
     `asset_ids` 是指定要用的素材：图文只收图片（就是这条内容的配图）；混剪收图片和视频（剪辑的原料）；
     AI 视频用不上素材，给了就拒绝。
+    `video_asset_id` 是直接拿一段已有视频素材做内容（契约第 27 节）：原样使用这段视频，只写文案和做封面。
     """
     if format not in consts.FORMATS:
         raise AppError("内容形式不支持", code="invalid_format")
+    fixed_video: Asset | None = None
+    if video_asset_id is not None:
+        if format not in consts.VIDEO_FORMATS:
+            raise AppError("图文内容不能直接绑定视频素材", code="invalid_asset")
+        try:
+            fixed_video = get_asset(db, workspace_id, int(video_asset_id))
+        except NotFound as exc:
+            raise AppError("这段视频不在素材库里，换一段再试", code="invalid_asset") from exc
+        if fixed_video.kind != consts.ASSET_VIDEO:
+            raise AppError("请选择一段视频素材", code="invalid_asset")
+        if fixed_video.draft:
+            fixed_video.draft = False
     allowed = {
         consts.FORMAT_IMAGE_TEXT: (consts.ASSET_IMAGE,),
         consts.FORMAT_MIX_CUT: (consts.ASSET_IMAGE, consts.ASSET_VIDEO),
@@ -88,15 +107,24 @@ def create_item(
         if asset.kind not in allowed:
             message = "图文只能用图片素材" if format == consts.FORMAT_IMAGE_TEXT else "混剪只能用图片和视频素材" if allowed else "AI 视频不用素材，直接说想拍什么就行"
             raise AppError(message, code="invalid_asset")
+        if asset.draft:
+            asset.draft = False
         valid_assets.append(asset.id)
     if draft is None and origin != consts.ORIGIN_GIFT:
         check_ai_quota(db, workspace_id, consts.AI_UNITS_WRITE)
     brief = _brief_data(format, topic, angle, pillar, instruction, valid_assets)
+    if fixed_video is not None:
+        brief["fixed_video"] = True
+        if fixed_video.description:
+            brief["video_description"] = str(fixed_video.description)[:300]
+        if fixed_video.tags:
+            brief["video_tags"] = [str(tag) for tag in fixed_video.tags][:10]
     prefs = get_prefs(db, workspace_id)
     if prefs.flow_notes:
         brief["flow_notes"] = [dict(note) for note in prefs.flow_notes]
     if draft is not None:
         brief.update(image_prompts=list(draft.image_prompts), cover_text=draft.cover_text)
+    steps = consts.FIXED_VIDEO_STEPS if fixed_video is not None else consts.FORMAT_STEPS[format]
     item = ContentItem(
         workspace_id=workspace_id,
         topic_id=topic_id,
@@ -107,10 +135,12 @@ def create_item(
         body=(draft.body if draft else ""),
         hashtags=list(draft.hashtags if draft else ())[:20],
         brief=brief,
-        progress=[{"key": key, "label": consts.STEP_LABELS[key], "state": consts.PROGRESS_PENDING} for key in consts.FORMAT_STEPS[format]],
+        progress=[{"key": key, "label": consts.STEP_LABELS[key], "state": consts.PROGRESS_PENDING} for key in steps],
         check_result=_check_data(draft.check) if draft else None,
         ai={"model": draft.model, "units": consts.AI_UNITS_WRITE} if draft else None,
         asset_ids=valid_assets if format == consts.FORMAT_IMAGE_TEXT else [],
+        video_asset_id=fixed_video.id if fixed_video is not None else None,
+        declare_ai=bool(fixed_video is not None and fixed_video.source == consts.SOURCE_AI),
     )
     db.add(item)
     db.flush()
@@ -362,24 +392,28 @@ def regenerate(db: Session, item: ContentItem, part: str) -> ContentItem:
     if item.status not in _REDO_STATES:
         raise AppError("当前状态不能重新生成", code="invalid_state")
     video = item.format in consts.VIDEO_FORMATS
+    fixed = is_fixed_video(item)
+    if fixed and part == consts.PART_VIDEO:
+        raise AppError("这段视频是你选好的现成素材，不会重新生成", code="invalid_part")
     if part in (consts.PART_TEXT, consts.PART_ALL):
         item.title = ""
         item.body = ""
         item.hashtags = []
         item.check_result = None
-        if video:
+        if video and not fixed:
             item.script = None
     if part in (consts.PART_IMAGES, consts.PART_ALL) or (video and part == consts.PART_TEXT):
         # 配图只清 AI 画的和做出来的封面：商家指定的、从素材库挑的图留着
         kept = [int(value) for value in (item.brief or {}).get("asset_ids") or ()] if item.format == consts.FORMAT_IMAGE_TEXT else []
         item.asset_ids = kept
         item.cover_asset_id = None
-    if video and part in (consts.PART_VIDEO, consts.PART_TEXT, consts.PART_ALL):
+    if video and not fixed and part in (consts.PART_VIDEO, consts.PART_TEXT, consts.PART_ALL):
         item.video_asset_id = None
         item.cover_asset_id = None
         if item.script:
             item.script = {**item.script, "shots": [_fresh_shot(shot) for shot in item.script.get("shots") or ()]}
-    item.progress = [{"key": key, "label": consts.STEP_LABELS[key], "state": consts.PROGRESS_PENDING} for key in consts.FORMAT_STEPS[item.format]]
+    steps = consts.FIXED_VIDEO_STEPS if fixed else consts.FORMAT_STEPS[item.format]
+    item.progress = [{"key": key, "label": consts.STEP_LABELS[key], "state": consts.PROGRESS_PENDING} for key in steps]
     queue_produce(db, item, part=part)
     return item
 
@@ -396,6 +430,8 @@ def set_script(db: Session, item: ContentItem, shots: Sequence[dict[str, Any]]) 
     """商家手改脚本：按新的镜头重新合成。旁白没变的镜头沿用原来的配音，画面描述没变的 AI 镜头沿用原来的画面。"""
     if item.format not in consts.VIDEO_FORMATS:
         raise AppError("只有视频有脚本", code="invalid_format")
+    if is_fixed_video(item):
+        raise AppError("这段视频是你选好的现成素材，没有可修改的分镜脚本", code="invalid_state")
     if item.status not in _REDO_STATES:
         raise AppError("当前状态不能修改脚本", code="invalid_state")
     if not shots:

@@ -65,6 +65,8 @@ FORMAT_STEPS: dict[str, tuple[str, ...]] = {
     FORMAT_MIX_CUT: (STEP_SCRIPT, STEP_VOICE, STEP_COMPOSE, STEP_COVER),
     FORMAT_AI_VIDEO: (STEP_SCRIPT, STEP_CLIPS, STEP_VOICE, STEP_COMPOSE, STEP_COVER),
 }
+# 直接用现成视频素材做内容时的步骤（不写分镜、不重剪、不重新生成视频）
+FIXED_VIDEO_STEPS: tuple[str, ...] = (STEP_WRITE, STEP_COVER)
 
 PROGRESS_PENDING = "pending"
 PROGRESS_RUNNING = "running"
