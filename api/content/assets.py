@@ -68,8 +68,9 @@ def _validate_kind(sniffed: tuple[str, str] | None, filename: str, content_type:
     return kind, detected_mime
 
 
-def _mp4_needs_faststart(path: Path) -> bool:
+def _mp4_needs_faststart(path: Path | str) -> bool:
     """检查 MP4 的 moov 索引是否排在 mdat 后面（在后面会导致浏览器首播卡顿）。"""
+    path = Path(path)
     try:
         size = path.stat().st_size
         pos = 0
@@ -99,8 +100,9 @@ def _mp4_needs_faststart(path: Path) -> bool:
     return False
 
 
-def _faststart_mp4(path: Path) -> tuple[int, str] | None:
+def _faststart_mp4(path: Path | str) -> tuple[int, str] | None:
     """无损把 MP4 的 moov 移到文件头，返回新的 (size, sha256)；不需要或环境无 ffmpeg 时返回 None。"""
+    path = Path(path)
     if not _mp4_needs_faststart(path):
         return None
     ffmpeg = shutil.which("ffmpeg")
