@@ -540,32 +540,96 @@ def _validate_op(db: Session, workspace_id: int, definition: dict[str, Any], raw
 
 NURTURE_ACTIONS = ("like", "comment", "follow")
 _NURTURE_NAMES = {"like": "点赞", "comment": "评论", "follow": "关注"}
+_FORMAT_NAMES = {"image_text": "图文", "mix_cut": "混剪视频", "ai_video": "AI 视频"}
+_USE_ASSETS_NAMES = {"prefer_upload": "优先用上传素材", "ai_only": "全部由 AI 生成", "upload_only": "只用上传素材"}
+_ENGAGE_ACTION_NAMES = {"reply": "回复评论", "dm": "发私信"}
+_PLATFORM_NAMES = {"xhs": "小红书", "douyin": "抖音", "fake": "演示平台"}
 _SWITCH_SUMMARY = {
+    "engage.enabled": ("打开了自动找客户", "暂停了自动找客户"),
     "engage.ai_filter": ("打开了 AI 再筛一遍", "关掉了 AI 筛选，带关键词的评论直接算潜在客户"),
     "engage.scout_reply": ("获客号会回复评论", "获客号只找人，不回复评论"),
     "engage.nurture_enabled": ("打开了养号互动", "关掉了养号互动"),
 }
+_FIELD_LABELS = {
+    "plan.topics_per_week": "每周选题",
+    "plan.pillars": "内容方向",
+    "plan.ref_keywords": "参考笔记搜索词",
+    "plan.ref_accounts": "参考账号",
+    "create.formats": "内容形式",
+    "create.use_assets": "画面来源",
+    "create.images_per_post": "每条图文配图",
+    "create.video_seconds": "视频时长",
+    "create.voice": "配音",
+    "create.ai_video_per_week": "每周 AI 视频",
+    "review.mode": "审核方式",
+    "publish.account_ids": "发布账号",
+    "publish.slots": "发布时段",
+    "publish.per_day": "每天发布",
+    "engage.keywords": "获客关键词",
+    "engage.benchmarks": "对标账号",
+    "engage.actions": "获客动作",
+    "engage.min_score": "意向分门槛",
+    "engage.comment_keywords": "评论筛选词",
+    "engage.max_comments": "每条内容读评论数",
+    "engage.max_items": "每轮看内容数",
+    "engage.comment_max_age_days": "只读最近几天的评论",
+    "engage.nurture_actions": "养号互动动作",
+    "profile.brand_name": "品牌名",
+    "profile.industry": "行业",
+    "profile.offering": "主营产品",
+    "profile.audience": "目标客群",
+    "profile.selling_points": "核心卖点",
+    "profile.tone": "说话语气",
+    "profile.goal": "运营目标",
+    "profile.platforms": "运营平台",
+    "profile.region": "所在地区",
+}
+_FIELD_UNITS = {
+    "plan.topics_per_week": " 个",
+    "create.images_per_post": " 张",
+    "create.video_seconds": " 秒",
+    "create.ai_video_per_week": " 条",
+    "publish.per_day": " 条",
+    "engage.min_score": " 分",
+    "engage.max_items": " 条",
+    "engage.max_comments": " 条",
+}
+
+
+def _human_value(path: str, value: Any) -> str:
+    if path == "create.formats":
+        return "、".join(_FORMAT_NAMES.get(item, str(item)) for item in value) if isinstance(value, list) else _FORMAT_NAMES.get(str(value), str(value))
+    if path == "create.use_assets":
+        return _USE_ASSETS_NAMES.get(str(value), str(value))
+    if path == "review.mode":
+        return "自动发布" if value == "auto" else "先确认"
+    if path == "engage.actions":
+        return "、".join(_ENGAGE_ACTION_NAMES.get(item, str(item)) for item in value) if isinstance(value, list) else _ENGAGE_ACTION_NAMES.get(str(value), str(value))
+    if path == "engage.nurture_actions":
+        return "、".join(_NURTURE_NAMES.get(item, str(item)) for item in value) if isinstance(value, list) else _NURTURE_NAMES.get(str(value), str(value))
+    if path == "profile.platforms":
+        return "、".join(_PLATFORM_NAMES.get(item, str(item)) for item in value) if isinstance(value, list) else _PLATFORM_NAMES.get(str(value), str(value))
+    if isinstance(value, list):
+        return "、".join(str(item) for item in value)
+    return str(value)
 
 
 def _human_summary(op: dict[str, Any]) -> str:
     path, value = op["path"], op.get("value")
-    labels = {
-        "publish.per_day": "每天发布", "review.mode": "审核方式", "profile.tone": "语气", "plan.topics_per_week": "每周选题", "engage.keywords": "获客关键词",
-        "engage.comment_keywords": "评论筛选词", "engage.max_comments": "每条内容读评论数", "engage.nurture_actions": "养号互动动作",
-        "plan.ref_keywords": "参考笔记搜索词", "engage.max_items": "每轮取内容数", "engage.comment_max_age_days": "只读最近几天的评论",
-    }
     if op["op"] == "set" and path in _SWITCH_SUMMARY:
         return _SWITCH_SUMMARY[path][0 if value else 1]
+    if op["op"] == "set" and path == "create.voice":
+        return f"配音改为 {value}" if value else "配音改为默认"
+    if op["op"] == "set" and path == "publish.account_ids":
+        return f"指定了 {len(value)} 个发布账号" if isinstance(value, list) and value else "发布账号改为全部可用账号"
     if op["op"] == "set" and path == "engage.max_comments" and value == 0:
         return "每条内容的评论改为读完全部"
     if op["op"] == "set" and path == "engage.comment_max_age_days":
         return "评论不限发布时间，全部都读" if value == 0 else f"只读最近 {value} 天的评论"
-    if path == "engage.nurture_actions":
-        value = "、".join(_NURTURE_NAMES.get(item, item) for item in value) if isinstance(value, list) else _NURTURE_NAMES.get(value, value)
-    elif path == "engage.comment_keywords" and isinstance(value, list):
-        if not value:
-            return "清空了评论筛选词，读到的评论都往下走"
-        value = "、".join(value)
+    if path == "engage.comment_keywords" and isinstance(value, list) and not value:
+        return "清空了评论筛选词，读到的评论都往下走"
+    if path == "engage.keywords" and isinstance(value, list) and not value:
+        return "清空了获客关键词"
     if path == "engage.reply_cta":
         return f"回复结尾引导话改为：{value}" if value else "清空了回复结尾引导话，改用默认的"
     if path == "engage.reply_image_id":
@@ -588,18 +652,34 @@ def _human_summary(op: dict[str, Any]) -> str:
         return f"参考账号改为：{'、'.join(names)}" if names else "清空了参考账号"
     if path == "plan.ref_keywords" and isinstance(value, list):
         return f"参考笔记搜索词改为：{'、'.join(value)}" if value else "清空了参考笔记搜索词"
-    if path.startswith("flow.") and path.endswith(".custom"):
-        role = path.split(".")[1]
+    if path.startswith("flow."):
+        parts = path.split(".")
+        role = parts[1] if len(parts) > 1 else ""
         role_names = {key: name for key, name, _stage in consts.ROLES}
-        name = value.get("name") if isinstance(value, dict) else value
-        return f"给{role_names.get(role, role)}岗位加了一步：{name}" if op["op"] == "add" else f"从{role_names.get(role, role)}岗位移除了一步：{name}"
-    label = labels.get(path, path)
+        role_label = role_names.get(role, role)
+        if path.endswith(".custom"):
+            name = value.get("name") if isinstance(value, dict) else value
+            return f"给{role_label}岗位加了一步：{name}" if op["op"] == "add" else f"从{role_label}岗位移除了一步：{name}"
+        if len(parts) == 5 and parts[2] == "node":
+            field = parts[4]
+            if field == "enabled":
+                return f"启用了{role_label}岗位的自定义步骤" if value else f"停用了{role_label}岗位的自定义步骤"
+            if field == "name":
+                return f"{role_label}岗位步骤名称改为：{value}"
+            if field == "instruction":
+                return f"修改了{role_label}岗位的步骤要求"
+            if field == "after":
+                return f"调整了{role_label}岗位的步骤顺序"
+    label = _FIELD_LABELS.get(path, path)
+    text = _human_value(path, value)
     if op["op"] == "add":
-        return f"新增{label}：{value}"
+        return f"新增{label}：{text}"
     if op["op"] == "remove":
-        return f"移除{label}：{value}"
-    text = "自动发布" if path == "review.mode" and value == "auto" else "先确认" if path == "review.mode" else str(value)
-    return f"{label}改为{text}"
+        return f"移除{label}：{text}"
+    unit = _FIELD_UNITS.get(path, "")
+    if unit:
+        return f"{label}改为 {text}{unit}"
+    return f"{label}改为 {text}"
 
 
 def _apply_one(definition: dict[str, Any], profile: dict[str, Any], op: dict[str, Any]) -> None:
