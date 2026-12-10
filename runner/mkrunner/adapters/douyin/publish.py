@@ -83,13 +83,56 @@ async def _attached(ctx: AdapterContext, key: str, *, root: Any = None) -> Any:
         await asyncio.sleep(0.15)
 
 
+_TRIGGER_FOR = {
+    "publish.video_input": "publish.video_trigger",
+    "publish.image_input": "publish.image_trigger",
+}
+
+
+async def _find_in_frames(ctx: AdapterContext, key: str) -> Any:
+    """新版上传页有时把上传组件嵌在子 iframe 里，主页面找不到时补扫一遍子 frame。"""
+    frames = getattr(ctx.page, "frames", None) or ()
+    main = getattr(ctx.page, "main_frame", None)
+    for frame in frames:
+        if frame is main:
+            continue
+        locator = await locator_group(ctx, key, root=frame)
+        if locator is not None:
+            return locator.first
+    return None
+
+
 async def choose_files(ctx: AdapterContext, key: str, paths: list[str], *, root: Any = None) -> None:
-    """用页面上的文件选择框选文件。传的是本机路径，浏览器自己去读文件，大视频不经过执行端的内存。"""
+    """用页面上的文件选择框选文件。传的是本机路径，浏览器自己去读文件，大视频不经过执行端的内存。
+
+    页面没有直接挂出 <input type=file> 时（例如点了按钮才动态弹出文件选择器），回退到 expect_file_chooser 点击上传按钮。
+    """
     for path in paths:
         if not path or not Path(path).is_file():
             raise AdapterError("internal", "素材文件不在本机，无法上传")
     ctx.raise_if_cancelled()
-    locator = await _attached(ctx, key, root=root)
+    locator = None
+    try:
+        locator = await _attached(ctx, key, root=root)
+    except SelectorBroken:
+        if root is None:
+            locator = await _find_in_frames(ctx, key)
+        if locator is None:
+            trigger_key = _TRIGGER_FOR.get(key)
+            if trigger_key and hasattr(ctx.page, "expect_file_chooser"):
+                trigger = await first_visible(ctx, trigger_key)
+                if trigger is not None:
+                    try:
+                        async with ctx.page.expect_file_chooser(timeout=int(cap(ctx, 15) * 1000)) as fc_info:
+                            await click(ctx, trigger)
+                        chooser = await fc_info.value
+                        await chooser.set_files(paths)
+                        return
+                    except Exception as exc:
+                        if page_closed(ctx.page):
+                            raise BrowserCrashed("浏览器已关闭") from exc
+                        raise SelectorBroken(key, f"点击上传按钮后没有弹出文件选择框（{key}）") from exc
+            raise
     try:
         await locator.set_input_files(paths)
     except Exception as exc:

@@ -61,8 +61,10 @@
   "reply.image_preview": ["[data-e2e='comment-item'] .comment-input-inner-container img[src^='blob:']", "[data-e2e='comment-item'] img[src*='blob:']", "#merge-all-comment-container .comment-input-container img[src^='blob:'] >> visible=true", "[data-e2e='reply-image-preview']"],
 
   "publish.tab_image": ["role=tab[name='发布图文']", "text=发布图文"],
-  "publish.video_input": ["input.upload-btn-input", "div[class^='container'] input[accept*='video']", "input[type='file'][accept*='video']"],
-  "publish.image_input": ["div[class^='container'] input[accept*='image']", "input[type='file'][accept*='image']"],
+  "publish.video_input": ["input.upload-btn-input", "div[class^='container'] input[accept*='video']", "input[type='file'][accept*='video']", "input[type='file'][accept*='mp4']", "input[type='file'][accept*='mov']", "input[type='file']"],
+  "publish.video_trigger": ["button:has-text('上传视频')", "role=button[name='上传视频']", "text=上传视频"],
+  "publish.image_input": ["div[class^='container'] input[accept*='image']", "input[type='file'][accept*='image']", "input[type='file'][accept*='jpg']", "input[type='file'][accept*='png']", "input[type='file']"],
+  "publish.image_trigger": ["button:has-text('上传图文')", "button:has-text('上传图片')", "text=上传图文", "text=上传图片"],
   "publish.title": ["input[placeholder*='填写作品标题']", "input[placeholder*='标题']", "[data-e2e='title-input'] input"],
   "publish.body": ["[data-e2e='desc-input']", "div.zone-container[contenteditable='true']", "div[contenteditable='true']"],
   "publish.uploading": ["text=上传中", "text=/上传\\s*\\d+%/", "[class*='progress-div']"],
