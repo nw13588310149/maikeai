@@ -17,12 +17,12 @@ SETTING_DEFAULTS: dict[str, Any] = {
     "media": {
         "base_url": "",
         "api_key_enc": "",
-        "image_model": "wan2.6-t2i",
+        "image_model": "bytedance/seedream-v5.5/text-to-image",
         "image_size": "1104*1472",
         "tts_model": "",
         "tts_voice": "",
-        "video_model": "wan2.7-t2v",
-        "video_i2v_model": "wan2.7-i2v-2026-04-25",
+        "video_model": "alibaba/wan-3.0/reference-to-video",
+        "video_i2v_model": "alibaba/wan-3.0/image-to-video",
         "video_resolution": "720P",
         "video_seconds": 5,
         "enabled": True,
@@ -58,29 +58,9 @@ SETTING_DEFAULTS: dict[str, Any] = {
 _RATIOS = ["9:16", "3:4", "1:1", "4:3", "16:9"]
 DEFAULT_GEN_MODELS: list[dict[str, Any]] = [
     {
-        "id": "wan-t2i", "name": "万相 文生图", "vendor": "阿里云百炼", "kind": "image", "modes": ["t2i"],
-        "ratios": _RATIOS, "resolutions": ["1K"], "seconds": [], "max_count": 4, "max_refs": 0,
-        "units_each": 20, "note": "", "enabled": True, "vendor_model": "wan2.6-t2i", "api": "image", "default": True,
-    },
-    {
-        "id": "wan-image-edit", "name": "万相 参考图生图", "vendor": "阿里云百炼", "kind": "image", "modes": ["i2i"],
-        "ratios": _RATIOS, "resolutions": ["1K", "2K"], "seconds": [], "max_count": 4, "max_refs": 4,
-        "units_each": 20, "note": "", "enabled": True, "vendor_model": "wan2.6-image", "api": "image", "default": True,
-    },
-    {
-        "id": "wan-t2v", "name": "万相 文生视频", "vendor": "阿里云百炼", "kind": "video", "modes": ["t2v"],
-        "ratios": _RATIOS, "resolutions": ["720P", "1080P"], "seconds": [5, 10, 15], "max_count": 1, "max_refs": 0,
-        "units_each": 300, "note": "", "enabled": True, "vendor_model": "wan2.7-t2v", "api": "video", "default": True,
-    },
-    {
-        "id": "wan-i2v", "name": "万相 图生视频", "vendor": "阿里云百炼", "kind": "video", "modes": ["i2v", "frames"],
-        "ratios": _RATIOS, "resolutions": ["720P", "1080P"], "seconds": [5, 10, 15], "max_count": 1, "max_refs": 1,
-        "units_each": 300, "note": "", "enabled": True, "vendor_model": "wan2.7-i2v-2026-04-25", "api": "video", "default": True,
-    },
-    {
         "id": "seedream-5.5", "name": "Seedream 5.5", "vendor": "字节跳动", "kind": "image", "modes": ["t2i", "i2i"],
         "ratios": _RATIOS, "resolutions": ["2K", "1.5K", "1K"], "seconds": [], "max_count": 4, "max_refs": 4,
-        "units_each": 40, "note": "", "enabled": True, "vendor_model": "bytedance/seedream-v5.5/text-to-image", "api": "image",
+        "units_each": 40, "note": "", "enabled": True, "vendor_model": "bytedance/seedream-v5.5/text-to-image", "api": "image", "default": True,
     },
     {
         "id": "nano-banana-2", "name": "Nano Banana 2", "vendor": "Google", "kind": "image", "modes": ["t2i", "i2i"],
@@ -93,14 +73,14 @@ DEFAULT_GEN_MODELS: list[dict[str, Any]] = [
         "units_each": 40, "note": "", "enabled": True, "vendor_model": "openai/gpt-image-2/text-to-image", "api": "image",
     },
     {
-        "id": "wan-3.0", "name": "万相 3.0", "vendor": "阿里巴巴", "kind": "video", "modes": ["i2v", "frames"],
+        "id": "wan-3.0", "name": "万相 3.0", "vendor": "阿里巴巴", "kind": "video", "modes": ["t2v", "i2v", "frames"],
         "ratios": _RATIOS, "resolutions": ["720P", "1080P"], "seconds": [5, 10, 15], "max_count": 1, "max_refs": 1,
-        "units_each": 300, "note": "", "enabled": True, "vendor_model": "alibaba/wan-3.0/image-to-video", "api": "video",
+        "units_each": 300, "note": "", "enabled": True, "vendor_model": "alibaba/wan-3.0/reference-to-video", "api": "video", "default": True,
     },
     {
-        "id": "seedance-2.5", "name": "Seedance 2.5", "vendor": "字节跳动", "kind": "video", "modes": ["i2v", "frames"],
+        "id": "seedance-2.5", "name": "Seedance 2.5", "vendor": "字节跳动", "kind": "video", "modes": ["t2v", "i2v", "frames"],
         "ratios": _RATIOS, "resolutions": ["720P", "1080P"], "seconds": [5, 10, 15], "max_count": 1, "max_refs": 1,
-        "units_each": 1000, "note": "", "enabled": True, "vendor_model": "bytedance/seedance-2.5/image-to-video", "api": "video",
+        "units_each": 1000, "note": "", "enabled": True, "vendor_model": "bytedance/seedance-2.5/reference-to-video", "api": "video",
     },
     {
         "id": "kling-3.0", "name": "可灵 3.0 Pro", "vendor": "快手", "kind": "video", "modes": ["i2v", "frames"],

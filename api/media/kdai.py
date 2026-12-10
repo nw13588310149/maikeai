@@ -76,6 +76,8 @@ MSG_NO_RESULT = "视频生成完了，但没有拿到成片，请重新生成"
 
 _T2I_SUFFIX = "/text-to-image"
 _EDIT_SUFFIX = "/edit"
+_I2V_SUFFIX = "/image-to-video"
+_REF2V_SUFFIX = "/reference-to-video"
 _TASK_ID_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,128}$")
 _MODEL_RE = re.compile(r"^[A-Za-z0-9_.\-]+(/[A-Za-z0-9_.\-]+)+$")
 _IMAGE_PENDING = ("NOT_START", "SUBMITTED", "QUEUED", "IN_PROGRESS", "")
@@ -119,6 +121,14 @@ def image_model_for(model: str, with_refs: bool) -> str:
         return name[: -len(_T2I_SUFFIX)] + _EDIT_SUFFIX
     if not with_refs and name.endswith(_EDIT_SUFFIX):
         return name[: -len(_EDIT_SUFFIX)] + _T2I_SUFFIX
+    return name
+
+
+def video_model_for(model: str, with_image: bool) -> str:
+    """/reference-to-video 带首帧图时切到同族 /image-to-video，不带首帧图时原样走 /reference-to-video（文生视频）。"""
+    name = (model or "").strip()
+    if with_image and name.endswith(_REF2V_SUFFIX):
+        return name[: -len(_REF2V_SUFFIX)] + _I2V_SUFFIX
     return name
 
 
@@ -405,10 +415,11 @@ def start_video(
 ) -> str:
     """提交一个视频生成任务，返回任务号。image 是首帧，last_frame 是尾帧。提交成功就开始计费。"""
     kd = kdai_config(cfg)
-    client.ensure_ready(kd, model, client.SERVICE_VIDEO)
-    params = model_params(cfg, model, client.SERVICE_VIDEO)
+    name = video_model_for(model, image is not None)
+    client.ensure_ready(kd, name, client.SERVICE_VIDEO)
+    params = model_params(cfg, name, client.SERVICE_VIDEO)
     payload = build_video_payload(
-        cfg, params, model, prompt, image=image, last_frame=last_frame, seconds=seconds, ratio=ratio, resolution=resolution
+        cfg, params, name, prompt, image=image, last_frame=last_frame, seconds=seconds, ratio=ratio, resolution=resolution
     )
     body = _request(kd, "POST", VIDEO_PATH, client.SERVICE_VIDEO, payload)
     task_id = str(body.get("id") or "")
